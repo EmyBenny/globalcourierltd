@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -15,7 +15,6 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import AdminPortalPage from './components/AdminPortalPage';
 import GlobalCourierLogo from './components/GlobalCourierLogo';
 import TrackParcelPage from './components/TrackParcelPage';
 import WhatsAppChatWidget, {
@@ -25,6 +24,8 @@ import WhatsAppChatWidget, {
 } from './components/WhatsAppChatWidget';
 import { extractWaybillCode } from './data/shipments';
 import { submitQuoteInquiryToFirestore } from './lib/firestoreSync';
+
+const AdminPortalPage = lazy(() => import('./components/AdminPortalPage'));
 
 type RegionKey = 'europe' | 'americas' | 'apac' | 'mena';
 type GalleryCategory = 'all' | 'air' | 'customs' | 'fleet';
@@ -382,9 +383,12 @@ export default function App() {
   const [handoffImgFailed, setHandoffImgFailed] = useState(false);
   const [corridorImgFailed, setCorridorImgFailed] = useState(false);
 
+  const isAdminPortalPath = (pathname: string) =>
+    pathname === '/adminportal' || pathname.startsWith('/adminportal/');
+
   const getInitialRoute = (): { page: 'home' | 'track' | 'admin'; code?: string } => {
     if (typeof window === 'undefined') return { page: 'home' };
-    if (window.location.pathname.startsWith('/admin')) {
+    if (isAdminPortalPath(window.location.pathname)) {
       return { page: 'admin' };
     }
     const isTrack = window.location.pathname.startsWith('/track');
@@ -401,7 +405,7 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
-      if (window.location.pathname.startsWith('/admin')) {
+      if (isAdminPortalPath(window.location.pathname)) {
         setCurrentPage('admin');
         setTrackQueryCode(undefined);
         return;
@@ -604,7 +608,17 @@ export default function App() {
   };
 
   if (currentPage === 'admin') {
-    return <AdminPortalPage />;
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-[#0F3D3A] text-[#F5DABF] flex items-center justify-center p-6 text-sm">
+            Loading Global Courier Ltd Admin Portal...
+          </div>
+        }
+      >
+        <AdminPortalPage />
+      </Suspense>
+    );
   }
 
   const currentRegion = CORRIDOR_REGIONS[activeRegion];

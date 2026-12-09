@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   onAuthStateChanged,
-  signInWithPopup,
+  signInWithEmailAndPassword,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -10,6 +10,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Lock,
   LogIn,
   LogOut,
   Mail,
@@ -24,7 +25,7 @@ import {
 import GlobalCourierLogo from './GlobalCourierLogo';
 import { WHATSAPP_DISPLAY_PHONE, WHATSAPP_E164 } from './WhatsAppChatWidget';
 import type { ParcelHistoryEvent, TrackableParcel } from '../data/shipments';
-import { ADMIN_EMAIL, auth, googleProvider } from '../lib/firebase';
+import { auth, isAdminEmail } from '../lib/firebase';
 import {
   addCourierInFirestore,
   appendCheckpointInFirestore,
@@ -99,6 +100,9 @@ export default function AdminPortalPage() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
 
   const [parcels, setParcels] = useState<TrackableParcel[]>([]);
   const [selectedHistory, setSelectedHistory] = useState<ParcelHistoryEvent[]>([]);
@@ -142,8 +146,8 @@ export default function AdminPortalPage() {
 
   const isAuthorizedAdmin =
     Boolean(user) &&
-    Boolean(user?.emailVerified) &&
-    user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+    isAdminEmail(user?.email) &&
+    Boolean(user?.providerData?.some((provider) => provider.providerId === 'password'));
 
   useEffect(() => {
     if (!authReady || !isAuthorizedAdmin) return;
@@ -177,12 +181,44 @@ export default function AdminPortalPage() {
     return unsubHist;
   }, [authReady, isAuthorizedAdmin, selectedParcel?.waybill]);
 
-  const handleGoogleSignIn = async () => {
+  const handleEmailPasswordSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
     setAuthError(null);
+    const cleanedEmail = loginEmail.trim().toLowerCase();
+    if (!cleanedEmail || !loginPassword) {
+      setAuthError('Enter your admin email and password.');
+      return;
+    }
+    if (!isAdminEmail(cleanedEmail)) {
+      setAuthError('This account is not authorized for the Global Courier Ltd Admin Portal.');
+      return;
+    }
+    setSigningIn(true);
     try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Unable to sign in.');
+      await signInWithEmailAndPassword(auth, cleanedEmail, loginPassword);
+      setLoginPassword('');
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      if (code === 'auth/operation-not-allowed') {
+        setAuthError(
+          'Email/Password sign-in is not yet enabled in Firebase Console (Authentication → Sign-in method).'
+        );
+      } else if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        setAuthError(
+          'Invalid credentials or user not yet created in Firebase Console (Authentication → Users).'
+        );
+      } else {
+        setAuthError(err instanceof Error ? err.message : 'Unable to sign in.');
+      }
+    } finally {
+      setSigningIn(false);
     }
   };
 
@@ -432,17 +468,19 @@ export default function AdminPortalPage() {
         </main>
       ) : !isAuthorizedAdmin ? (
         <main className="flex-1 flex items-center justify-center p-6">
-          <div className="max-w-md w-full rounded-xl bg-[#092A28] border border-[#F5DABF]/25 p-6 sm:p-8 space-y-5 text-center">
-            <ShieldCheck className="w-9 h-9 text-[#F5DABF] mx-auto" />
-            <div className="space-y-2">
+          <div className="max-w-md w-full rounded-xl bg-[#092A28] border border-[#F5DABF]/25 p-6 sm:p-8 space-y-6">
+            <div className="text-center space-y-2">
+              <ShieldCheck className="w-9 h-9 text-[#F5DABF] mx-auto" />
               <h1 className="text-xl font-bold text-[#F5DABF]">
-                Global Courier Ltd · Operator Sign-In
+                Global Courier Ltd · Admin Portal Login
               </h1>
               <p className="text-xs sm:text-sm text-[#F5DABF]/75 leading-relaxed">
-                Sign in with your authorized Global Courier Ltd dispatch account ({ADMIN_EMAIL})
-                to manage live parcels, scan checkpoints, fleet couriers, and quote inquiries.
+                Dedicated operator console at <span className="font-mono text-[#F5DABF]">/adminportal</span>.
+                Sign in with your administrator email and password to manage consignments, live
+                checkpoints, couriers, and quote inquiries.
               </p>
             </div>
+
             {user && !isAuthorizedAdmin && (
               <p className="text-xs text-[#F5DABF] bg-[#6C151E] border border-[#F5DABF]/40 rounded-lg px-4 py-2.5">
                 Signed in as {user.email}, which is not an authorized dispatch admin.
@@ -453,14 +491,61 @@ export default function AdminPortalPage() {
                 {authError}
               </p>
             )}
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold rounded-lg bg-[#F5DABF] text-[#6C151E] hover:bg-white transition-colors"
-            >
-              <LogIn className="w-4 h-4" />
-              <span>Sign In with Google</span>
-            </button>
+
+            <form onSubmit={handleEmailPasswordSignIn} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="admin-login-email"
+                  className="block text-xs font-medium text-[#F5DABF]/80 mb-1.5"
+                >
+                  Admin Email
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-[#F5DABF]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="admin-login-email"
+                    type="email"
+                    autoComplete="username"
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="admin@mail.com"
+                    required
+                    className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF] focus:ring-1 focus:ring-[#6C151E]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="admin-login-password"
+                  className="block text-xs font-medium text-[#F5DABF]/80 mb-1.5"
+                >
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-[#F5DABF]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="admin-login-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Enter admin password"
+                    required
+                    className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF] focus:ring-1 focus:ring-[#6C151E]"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={signingIn}
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold rounded-lg bg-[#F5DABF] text-[#6C151E] hover:bg-white transition-colors disabled:opacity-60"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>{signingIn ? 'Signing In...' : 'Sign In to Admin Portal'}</span>
+              </button>
+            </form>
           </div>
         </main>
       ) : (
@@ -1005,7 +1090,7 @@ export default function AdminPortalPage() {
       <footer className="border-t border-[#F5DABF]/20 bg-[#092A28] px-4 sm:px-8 py-5 text-xs text-[#F5DABF]/75">
         <div className="max-w-[1280px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <span className="font-semibold text-[#F5DABF]">
-            Global Courier Ltd · Internal Dispatch Admin
+            Global Courier Ltd · Internal Dispatch Admin (/adminportal)
           </span>
           <a href={`tel:${WHATSAPP_E164}`} className="hover:text-[#F5DABF] font-mono tabular-nums">
             Dispatch Hotline &amp; WhatsApp: {WHATSAPP_DISPLAY_PHONE}
