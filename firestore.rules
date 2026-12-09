@@ -1,0 +1,287 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'uzorbenny51@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidGeoPoint(pt) {
+      return pt is map &&
+        pt.keys().hasAll(['lat', 'lng']) &&
+        pt.keys().hasOnly(['lat', 'lng']) &&
+        pt.lat is number && pt.lat >= -90 && pt.lat <= 90 &&
+        pt.lng is number && pt.lng >= -180 && pt.lng <= 180;
+    }
+
+    function isValidParcel(data) {
+      return data.keys().hasAll([
+          'waybill', 'status', 'statusExplanation', 'nextAction', 'currentStageIndex',
+          'originCity', 'originFacility', 'originCode', 'originPosition',
+          'currentPosition', 'currentLocationLabel', 'currentLocationDetails',
+          'activeGroundOrigin', 'activeGroundOriginLabel',
+          'destinationCity', 'destinationAddress', 'destinationCode', 'destinationPosition',
+          'service', 'incoterms', 'weight', 'dimensions', 'pieceCount',
+          'flightRef', 'customsEntryRef', 'customsStatus', 'securitySeal',
+          'handlingProtocol', 'shipper', 'recipient', 'dispatchedDate',
+          'estimatedDelivery', 'checkpointCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'waybill', 'status', 'statusExplanation', 'nextAction', 'currentStageIndex',
+          'originCity', 'originFacility', 'originCode', 'originPosition',
+          'currentPosition', 'currentLocationLabel', 'currentLocationDetails',
+          'activeGroundOrigin', 'activeGroundOriginLabel',
+          'destinationCity', 'destinationAddress', 'destinationCode', 'destinationPosition',
+          'service', 'incoterms', 'weight', 'dimensions', 'pieceCount',
+          'flightRef', 'customsEntryRef', 'customsStatus', 'securitySeal',
+          'handlingProtocol', 'shipper', 'recipient', 'dispatchedDate',
+          'estimatedDelivery', 'checkpointCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.waybill is string && data.waybill.size() >= 4 && data.waybill.size() <= 32 &&
+        data.waybill.matches('^[A-Z0-9][A-Z0-9_\\-]{3,31}$') &&
+        data.status is string && data.status.size() >= 2 && data.status.size() <= 120 &&
+        data.statusExplanation is string && data.statusExplanation.size() >= 2 && data.statusExplanation.size() <= 1200 &&
+        data.nextAction is string && data.nextAction.size() >= 2 && data.nextAction.size() <= 600 &&
+        data.currentStageIndex is int && data.currentStageIndex >= 0 && data.currentStageIndex <= 4 &&
+        data.originCity is string && data.originCity.size() >= 2 && data.originCity.size() <= 120 &&
+        data.originFacility is string && data.originFacility.size() >= 2 && data.originFacility.size() <= 180 &&
+        data.originCode is string && data.originCode.size() >= 2 && data.originCode.size() <= 16 &&
+        isValidGeoPoint(data.originPosition) &&
+        isValidGeoPoint(data.currentPosition) &&
+        data.currentLocationLabel is string && data.currentLocationLabel.size() >= 2 && data.currentLocationLabel.size() <= 180 &&
+        data.currentLocationDetails is string && data.currentLocationDetails.size() >= 2 && data.currentLocationDetails.size() <= 400 &&
+        isValidGeoPoint(data.activeGroundOrigin) &&
+        data.activeGroundOriginLabel is string && data.activeGroundOriginLabel.size() >= 2 && data.activeGroundOriginLabel.size() <= 180 &&
+        data.destinationCity is string && data.destinationCity.size() >= 2 && data.destinationCity.size() <= 120 &&
+        data.destinationAddress is string && data.destinationAddress.size() >= 2 && data.destinationAddress.size() <= 240 &&
+        data.destinationCode is string && data.destinationCode.size() >= 2 && data.destinationCode.size() <= 16 &&
+        isValidGeoPoint(data.destinationPosition) &&
+        data['service'] is string && data['service'].size() >= 2 && data['service'].size() <= 120 &&
+        data.incoterms is string && data.incoterms.size() >= 2 && data.incoterms.size() <= 120 &&
+        data.weight is string && data.weight.size() >= 1 && data.weight.size() <= 64 &&
+        data.dimensions is string && data.dimensions.size() >= 1 && data.dimensions.size() <= 100 &&
+        data.pieceCount is string && data.pieceCount.size() >= 1 && data.pieceCount.size() <= 80 &&
+        data.flightRef is string && data.flightRef.size() >= 1 && data.flightRef.size() <= 120 &&
+        data.customsEntryRef is string && data.customsEntryRef.size() >= 1 && data.customsEntryRef.size() <= 80 &&
+        data.customsStatus is string && data.customsStatus.size() >= 1 && data.customsStatus.size() <= 160 &&
+        data.securitySeal is string && data.securitySeal.size() >= 1 && data.securitySeal.size() <= 80 &&
+        data.handlingProtocol is string && data.handlingProtocol.size() >= 1 && data.handlingProtocol.size() <= 160 &&
+        data.shipper is string && data.shipper.size() >= 1 && data.shipper.size() <= 180 &&
+        data.recipient is string && data.recipient.size() >= 1 && data.recipient.size() <= 180 &&
+        data.dispatchedDate is string && data.dispatchedDate.size() >= 1 && data.dispatchedDate.size() <= 80 &&
+        data.estimatedDelivery is string && data.estimatedDelivery.size() >= 1 && data.estimatedDelivery.size() <= 80 &&
+        data.checkpointCount is int && data.checkpointCount >= 0 && data.checkpointCount <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHistoryEvent(data) {
+      return data.keys().hasAll([
+          'id', 'orderIndex', 'date', 'localTime', 'utcTime', 'hubCode',
+          'location', 'title', 'explanation', 'scanCode', 'completed', 'isCurrent', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'orderIndex', 'date', 'localTime', 'utcTime', 'hubCode',
+          'location', 'title', 'explanation', 'scanCode', 'completed', 'isCurrent', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 1000 &&
+        data.date is string && data.date.size() >= 1 && data.date.size() <= 40 &&
+        data.localTime is string && data.localTime.size() >= 1 && data.localTime.size() <= 40 &&
+        data.utcTime is string && data.utcTime.size() >= 1 && data.utcTime.size() <= 40 &&
+        data.hubCode is string && data.hubCode.size() >= 1 && data.hubCode.size() <= 24 &&
+        data.location is string && data.location.size() >= 1 && data.location.size() <= 200 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.explanation is string && data.explanation.size() >= 1 && data.explanation.size() <= 1000 &&
+        data.scanCode is string && data.scanCode.size() >= 1 && data.scanCode.size() <= 32 &&
+        data.completed is bool &&
+        data.isCurrent is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCourier(data) {
+      return data.keys().hasAll(['id', 'name', 'hub', 'routeCode', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'hub', 'routeCode', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.hub is string && data.hub.size() >= 2 && data.hub.size() <= 120 &&
+        data.routeCode is string && data.routeCode.size() >= 2 && data.routeCode.size() <= 32 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidQuote(data) {
+      return data.keys().hasAll([
+          'reference', 'originCountry', 'destinationCountry', 'serviceTier',
+          'weightKg', 'contactEmail', 'shipmentNotes', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reference', 'originCountry', 'destinationCountry', 'serviceTier',
+          'weightKg', 'contactEmail', 'shipmentNotes', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.reference is string && data.reference.size() >= 4 && data.reference.size() <= 32 &&
+        data.reference.matches('^GLC-[0-9]{5,8}$') &&
+        data.originCountry is string && data.originCountry.size() >= 2 && data.originCountry.size() <= 120 &&
+        data.destinationCountry is string && data.destinationCountry.size() >= 2 && data.destinationCountry.size() <= 120 &&
+        data.serviceTier is string && data.serviceTier.size() >= 2 && data.serviceTier.size() <= 120 &&
+        data.weightKg is number && data.weightKg > 0 && data.weightKg <= 100000 &&
+        data.contactEmail is string && data.contactEmail.size() >= 5 && data.contactEmail.size() <= 160 &&
+        data.contactEmail.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        data.shipmentNotes is string && data.shipmentNotes.size() <= 500 &&
+        data.status in ['New', 'Quoted', 'Booked'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'role', 'createdAt']) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.role == 'admin' &&
+        data.createdAt is timestamp;
+    }
+
+    // Connection probe document
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Parcel tracking documents
+    match /parcels/{parcelId} {
+      allow get: if isValidId(parcelId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(parcelId) &&
+        isValidParcel(incoming()) &&
+        incoming().waybill == parcelId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(parcelId) &&
+        isValidParcel(incoming()) &&
+        incoming().waybill == existing().waybill &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStageIndex', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'currentLocationLabel', 'currentLocationDetails', 'currentPosition',
+            'checkpointCount', 'status', 'currentStageIndex', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'statusExplanation', 'nextAction', 'currentStageIndex',
+            'currentPosition', 'currentLocationLabel', 'currentLocationDetails',
+            'activeGroundOrigin', 'activeGroundOriginLabel', 'estimatedDelivery',
+            'checkpointCount', 'updatedAt'
+          ])
+        );
+      allow delete: if isAdmin() && isValidId(parcelId);
+
+      // Parcel chain-of-custody checkpoints
+      match /history/{eventId} {
+        allow get: if isValidId(parcelId) && isValidId(eventId) &&
+          exists(/databases/$(database)/documents/parcels/$(parcelId));
+        allow list: if isValidId(parcelId) &&
+          exists(/databases/$(database)/documents/parcels/$(parcelId));
+        allow create: if isAdmin() &&
+          isValidId(parcelId) &&
+          isValidId(eventId) &&
+          exists(/databases/$(database)/documents/parcels/$(parcelId)) &&
+          isValidHistoryEvent(incoming()) &&
+          incoming().id == eventId &&
+          incoming().createdAt == request.time;
+        allow update: if isAdmin() &&
+          isValidId(parcelId) &&
+          isValidId(eventId) &&
+          exists(/databases/$(database)/documents/parcels/$(parcelId)) &&
+          isValidHistoryEvent(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['isCurrent', 'completed']);
+        allow delete: if isAdmin() && isValidId(parcelId) && isValidId(eventId);
+      }
+    }
+
+    // Fleet courier roster (admin only)
+    match /couriers/{courierId} {
+      allow get: if isAdmin() && isValidId(courierId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(courierId) &&
+        isValidCourier(incoming()) &&
+        incoming().id == courierId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(courierId) &&
+        isValidCourier(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'hub', 'routeCode', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(courierId);
+    }
+
+    // Quote inquiries (public create, admin-only read/update/delete due to email PII)
+    match /quotes/{quoteId} {
+      allow get: if isAdmin() && isValidId(quoteId);
+      allow list: if isAdmin();
+      allow create: if isValidId(quoteId) &&
+        isValidQuote(incoming()) &&
+        incoming().status == 'New' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(quoteId) &&
+        isValidQuote(incoming()) &&
+        incoming().reference == existing().reference &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(quoteId);
+    }
+
+    // Admin operators
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(adminId) &&
+        isValidAdminUser(incoming()) &&
+        incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Global Courier Ltd",
+  "description": "Global Courier Ltd — Real-time international parcel tracking, air express corridors, live Google Maps routing, WhatsApp live dispatch support, and bonded customs clearance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

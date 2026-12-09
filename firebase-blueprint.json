@@ -1,0 +1,210 @@
+{
+  "entities": {
+    "GeoPoint": {
+      "title": "GeoPoint",
+      "description": "Latitude and longitude coordinate pair.",
+      "type": "object",
+      "properties": {
+        "lat": { "type": "number", "description": "Latitude coordinate" },
+        "lng": { "type": "number", "description": "Longitude coordinate" }
+      },
+      "required": ["lat", "lng"]
+    },
+    "Parcel": {
+      "title": "Parcel",
+      "description": "International consignment tracked in real time by Global Courier Ltd.",
+      "type": "object",
+      "properties": {
+        "waybill": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9][A-Z0-9_\\-]{3,31}$",
+          "description": "Unique uppercase waybill tracking code"
+        },
+        "status": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "statusExplanation": { "type": "string", "minLength": 2, "maxLength": 1200 },
+        "nextAction": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "currentStageIndex": { "type": "integer", "description": "Stage index 0..4" },
+        "originCity": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "originFacility": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "originCode": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "originPosition": { "$ref": "GeoPoint" },
+        "currentPosition": { "$ref": "GeoPoint" },
+        "currentLocationLabel": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "currentLocationDetails": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "activeGroundOrigin": { "$ref": "GeoPoint" },
+        "activeGroundOriginLabel": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "destinationCity": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "destinationAddress": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "destinationCode": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "destinationPosition": { "$ref": "GeoPoint" },
+        "service": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "incoterms": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "weight": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "dimensions": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "pieceCount": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "flightRef": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customsEntryRef": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "customsStatus": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "securitySeal": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "handlingProtocol": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "shipper": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "recipient": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "dispatchedDate": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "estimatedDelivery": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "checkpointCount": { "type": "integer", "description": "Count of scan checkpoints" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "waybill",
+        "status",
+        "statusExplanation",
+        "nextAction",
+        "currentStageIndex",
+        "originCity",
+        "originFacility",
+        "originCode",
+        "originPosition",
+        "currentPosition",
+        "currentLocationLabel",
+        "currentLocationDetails",
+        "activeGroundOrigin",
+        "activeGroundOriginLabel",
+        "destinationCity",
+        "destinationAddress",
+        "destinationCode",
+        "destinationPosition",
+        "service",
+        "incoterms",
+        "weight",
+        "dimensions",
+        "pieceCount",
+        "flightRef",
+        "customsEntryRef",
+        "customsStatus",
+        "securitySeal",
+        "handlingProtocol",
+        "shipper",
+        "recipient",
+        "dispatchedDate",
+        "estimatedDelivery",
+        "checkpointCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ParcelHistoryEvent": {
+      "title": "ParcelHistoryEvent",
+      "description": "Scan checkpoint in a parcel's chain-of-custody history subcollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderIndex": { "type": "integer" },
+        "date": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "localTime": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "utcTime": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "hubCode": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "explanation": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "scanCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "completed": { "type": "boolean" },
+        "isCurrent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "orderIndex",
+        "date",
+        "localTime",
+        "utcTime",
+        "hubCode",
+        "location",
+        "title",
+        "explanation",
+        "scanCode",
+        "completed",
+        "isCurrent",
+        "createdAt"
+      ]
+    },
+    "Courier": {
+      "title": "Courier",
+      "description": "Assigned fleet courier personnel managed by Global Courier Ltd dispatch.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "hub": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "routeCode": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "hub", "routeCode", "createdAt", "updatedAt"]
+    },
+    "QuoteInquiry": {
+      "title": "QuoteInquiry",
+      "description": "International shipping rate inquiry submitted from the Global Courier Ltd landing portal.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^GLC-[0-9]{5,8}$" },
+        "originCountry": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "destinationCountry": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "serviceTier": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "weightKg": { "type": "number" },
+        "contactEmail": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "shipmentNotes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["New", "Quoted", "Booked"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reference",
+        "originCountry",
+        "destinationCountry",
+        "serviceTier",
+        "weightKg",
+        "contactEmail",
+        "shipmentNotes",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized Global Courier Ltd admin operator record.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/parcels/{parcelId}": {
+      "schema": { "$ref": "Parcel" },
+      "description": "Real-time parcel tracking records indexed by waybill ID."
+    },
+    "/parcels/{parcelId}/history/{eventId}": {
+      "schema": { "$ref": "ParcelHistoryEvent" },
+      "description": "Subcollection of chain-of-custody scan checkpoints for a parcel."
+    },
+    "/couriers/{courierId}": {
+      "schema": { "$ref": "Courier" },
+      "description": "Regional fleet courier roster."
+    },
+    "/quotes/{quoteId}": {
+      "schema": { "$ref": "QuoteInquiry" },
+      "description": "Customer quote inquiries with PII restricted to admins."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "AdminUser" },
+      "description": "Admin role membership documents."
+    }
+  }
+}
