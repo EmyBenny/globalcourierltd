@@ -145,7 +145,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "orderIndex": { "type": "integer" },
-        "dataUrl": { "type": "string", "minLength": 10, "maxLength": 250000 },
+        "dataUrl": { "type": "string", "minLength": 12, "maxLength": 400000 },
         "caption": { "type": "string", "maxLength": 160 },
         "createdAt": { "type": "string", "format": "date-time" }
       },

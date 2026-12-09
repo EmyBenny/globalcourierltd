@@ -141,9 +141,12 @@ service cloud.firestore {
         data.keys().hasOnly(['id', 'orderIndex', 'dataUrl', 'caption', 'createdAt']) &&
         isValidId(data.id) &&
         data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 20 &&
-        data.dataUrl is string && data.dataUrl.size() >= 10 && data.dataUrl.size() <= 250000 &&
-        (data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$') ||
-          data.dataUrl.matches('^https://.*$')) &&
+        data.dataUrl is string && data.dataUrl.size() >= 12 && data.dataUrl.size() <= 400000 &&
+        ((data.dataUrl.size() >= 23 && data.dataUrl[0:23] == 'data:image/jpeg;base64,') ||
+          (data.dataUrl.size() >= 22 && data.dataUrl[0:22] == 'data:image/jpg;base64,') ||
+          (data.dataUrl.size() >= 22 && data.dataUrl[0:22] == 'data:image/png;base64,') ||
+          (data.dataUrl.size() >= 23 && data.dataUrl[0:23] == 'data:image/webp;base64,') ||
+          data.dataUrl[0:8] == 'https://') &&
         data.caption is string && data.caption.size() <= 160 &&
         data.createdAt is timestamp;
     }

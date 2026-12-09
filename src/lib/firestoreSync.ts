@@ -133,45 +133,45 @@ function docToHistoryEvent(data: Record<string, unknown>, id: string): ParcelHis
 function buildParcelPayload(parcel: TrackableParcel, checkpointCount: number) {
   return {
     waybill: clampString(parcel.waybill, 32),
-    status: clampString(parcel.status, 120),
-    statusExplanation: clampString(parcel.statusExplanation, 1200),
-    nextAction: clampString(parcel.nextAction, 600),
+    status: clampString(parcel.status, 120, 'Parcel Registered'),
+    statusExplanation: clampString(parcel.statusExplanation, 1200, 'Registered in Global Courier Ltd system.'),
+    nextAction: clampString(parcel.nextAction, 600, 'Scheduled for dispatch.'),
     currentStageIndex: Math.max(0, Math.min(4, Math.trunc(parcel.currentStageIndex))),
-    originCity: clampString(parcel.originCity, 120),
-    originFacility: clampString(parcel.originFacility, 180),
-    originCode: clampString(parcel.originCode, 16),
+    originCity: clampString(parcel.originCity, 120, 'Origin Hub'),
+    originFacility: clampString(parcel.originFacility, 180, 'Origin Dispatch Facility'),
+    originCode: clampString(parcel.originCode, 16, 'GLC'),
     originPosition: sanitizeGeoPoint(parcel.originPosition),
     currentPosition: sanitizeGeoPoint(parcel.currentPosition),
-    currentLocationLabel: clampString(parcel.currentLocationLabel, 180),
-    currentLocationDetails: clampString(parcel.currentLocationDetails, 400),
+    currentLocationLabel: clampString(parcel.currentLocationLabel, 180, 'Dispatch Hub'),
+    currentLocationDetails: clampString(parcel.currentLocationDetails, 400, 'Parcel registered.'),
     activeGroundOrigin: sanitizeGeoPoint(parcel.activeGroundOrigin),
-    activeGroundOriginLabel: clampString(parcel.activeGroundOriginLabel, 180),
-    destinationCity: clampString(parcel.destinationCity, 120),
-    destinationAddress: clampString(parcel.destinationAddress, 240),
-    destinationCode: clampString(parcel.destinationCode, 16),
+    activeGroundOriginLabel: clampString(parcel.activeGroundOriginLabel, 180, 'Dispatch Hub'),
+    destinationCity: clampString(parcel.destinationCity, 120, 'Destination City'),
+    destinationAddress: clampString(parcel.destinationAddress, 240, 'Destination Address'),
+    destinationCode: clampString(parcel.destinationCode, 16, 'DEST'),
     destinationPosition: sanitizeGeoPoint(parcel.destinationPosition),
-    service: clampString(parcel.service, 120),
-    incoterms: clampString(parcel.incoterms, 120),
-    weight: clampString(parcel.weight, 64),
-    dimensions: clampString(parcel.dimensions, 100),
-    pieceCount: clampString(parcel.pieceCount, 80),
-    flightRef: clampString(parcel.flightRef, 120),
-    customsEntryRef: clampString(parcel.customsEntryRef, 80),
-    customsStatus: clampString(parcel.customsStatus, 160),
-    securitySeal: clampString(parcel.securitySeal, 80),
-    handlingProtocol: clampString(parcel.handlingProtocol, 160),
-    shipper: clampString(parcel.shipper, 180),
+    service: clampString(parcel.service, 120, 'Air Express Priority'),
+    incoterms: clampString(parcel.incoterms, 120, 'DDP · Duties Pre-Paid'),
+    weight: clampString(parcel.weight, 64, '1.0 kg'),
+    dimensions: clampString(parcel.dimensions, 100, '30 × 20 × 15 cm'),
+    pieceCount: clampString(parcel.pieceCount, 80, '1 Parcel'),
+    flightRef: clampString(parcel.flightRef, 120, 'Flight GC-200'),
+    customsEntryRef: clampString(parcel.customsEntryRef, 80, 'GLC-CUS-10000'),
+    customsStatus: clampString(parcel.customsStatus, 160, 'Pre-Cleared Electronic Manifest'),
+    securitySeal: clampString(parcel.securitySeal, 80, 'SEAL-GLC-10000'),
+    handlingProtocol: clampString(parcel.handlingProtocol, 160, 'Chain-of-Custody Verification'),
+    shipper: clampString(parcel.shipper, 180, 'Sender'),
     senderPhone: clampString(parcel.senderPhone ?? '', 64),
     senderEmail: clampString(parcel.senderEmail ?? '', 160),
     senderAddress: clampString(parcel.senderAddress ?? '', 240),
-    recipient: clampString(parcel.recipient, 180),
+    recipient: clampString(parcel.recipient, 180, 'Recipient'),
     recipientPhone: clampString(parcel.recipientPhone ?? '', 64),
     recipientEmail: clampString(parcel.recipientEmail ?? '', 160),
     parcelDescription: clampString(parcel.parcelDescription ?? '', 500),
     declaredValue: clampString(parcel.declaredValue ?? '', 80),
     photoCount: Math.max(0, Math.min(12, Math.trunc(parcel.photos?.length ?? 0))),
-    dispatchedDate: clampString(parcel.dispatchedDate, 80),
-    estimatedDelivery: clampString(parcel.estimatedDelivery, 80),
+    dispatchedDate: clampString(parcel.dispatchedDate, 80, 'Today'),
+    estimatedDelivery: clampString(parcel.estimatedDelivery, 80, 'Pending'),
     checkpointCount: Math.max(0, Math.min(500, Math.trunc(checkpointCount))),
   };
 }
@@ -427,6 +427,13 @@ export async function createParcelInFirestore(parcel: TrackableParcel): Promise<
   const path = `parcels/${waybill}`;
   const parcelRef = doc(db, 'parcels', waybill);
 
+  const existingSnap = await getDoc(parcelRef);
+  if (existingSnap.exists()) {
+    throw new Error(
+      `Tracking code "${waybill}" already exists. Click "New" to generate a fresh tracking code.`
+    );
+  }
+
   try {
     await setDoc(parcelRef, {
       ...buildParcelPayload({ ...parcel, waybill }, parcel.history.length),
@@ -461,7 +468,7 @@ export async function createParcelInFirestore(parcel: TrackableParcel): Promise<
       await setDoc(doc(db, 'parcels', waybill, 'photos', photoId), {
         id: photoId,
         orderIndex: i,
-        dataUrl: photo.dataUrl.slice(0, 250000),
+        dataUrl: photo.dataUrl.slice(0, 380000),
         caption: clampString(photo.caption, 160),
         createdAt: serverTimestamp(),
       });
@@ -483,7 +490,7 @@ export async function addParcelPhotoInFirestore(
     await setDoc(doc(db, 'parcels', clean, 'photos', photoId), {
       id: photoId,
       orderIndex: Math.max(0, Math.min(20, Math.trunc(nextOrderIndex))),
-      dataUrl: photo.dataUrl.slice(0, 250000),
+      dataUrl: photo.dataUrl.slice(0, 380000),
       caption: clampString(photo.caption, 160),
       createdAt: serverTimestamp(),
     });

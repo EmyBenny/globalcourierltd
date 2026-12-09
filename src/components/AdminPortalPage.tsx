@@ -158,6 +158,21 @@ const INITIAL_STATUS_OPTIONS = [
 
 const generateWaybillCode = () => `GLC-${Math.floor(100000 + Math.random() * 899999)}`;
 
+function formatActionError(err: unknown): string {
+  if (err instanceof Error) {
+    try {
+      const parsed = JSON.parse(err.message) as { error?: string; path?: string };
+      if (parsed && typeof parsed.error === 'string') {
+        return `${parsed.error}${parsed.path ? ` (${parsed.path})` : ''}`;
+      }
+    } catch {
+      // plain error message
+    }
+    return err.message;
+  }
+  return 'An unexpected error occurred while saving to Firestore.';
+}
+
 export default function AdminPortalPage() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -354,6 +369,8 @@ export default function AdminPortalPage() {
     try {
       await updateParcelStatusInFirestore(waybill, nextStatus, stageIndex);
       setScanNotice(`Real-time status updated to "${nextStatus}" for ${waybill}.`);
+    } catch (err) {
+      setScanNotice(`Could not update status: ${formatActionError(err)}`);
     } finally {
       setBusyAction(false);
     }
@@ -400,6 +417,8 @@ export default function AdminPortalPage() {
       setScanHubCode('');
       setScanExplanation('');
       setScanNotice(`Real-time checkpoint added to ${selectedParcel.waybill} history.`);
+    } catch (err) {
+      setScanNotice(`Could not add checkpoint: ${formatActionError(err)}`);
     } finally {
       setBusyAction(false);
     }
@@ -485,29 +504,39 @@ export default function AdminPortalPage() {
   const handleCreateParcel = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreateFormError(null);
-    const cleanedCode = newCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '-');
+    const cleanedCode = newCode
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '-')
+      .replace(/^[-_]+/, '');
     const originHub = HUB_PRESETS[newOriginHub] ?? HUB_PRESETS.LHR;
     const destHub = HUB_PRESETS[newDestHub] ?? HUB_PRESETS.JFK;
     const statusOption =
       INITIAL_STATUS_OPTIONS.find((s) => s.label === newInitialStatus) ?? INITIAL_STATUS_OPTIONS[2];
 
-    if (
-      !cleanedCode ||
-      cleanedCode.length < 4 ||
-      !newSenderName.trim() ||
-      !newSenderAddress.trim() ||
-      !newRecipient.trim() ||
-      !newDestinationAddress.trim() ||
-      !newParcelDescription.trim()
-    ) {
+    if (!cleanedCode || !/^[A-Z0-9][A-Z0-9_-]{3,31}$/.test(cleanedCode)) {
       setCreateFormError(
-        'Please complete Tracking Code, Sender Name & Address, Receiver Name & Address, and Parcel Description.'
+        'Tracking Code must be 4–32 letters/numbers (starting with a letter or number, e.g. GLC-482910).'
       );
       return;
     }
 
-    const originCityVal = newOriginCity.trim() || originHub.city;
-    const destCityVal = newDestinationCity.trim() || destHub.city;
+    if (
+      newSenderName.trim().length < 2 ||
+      newSenderAddress.trim().length < 2 ||
+      newRecipient.trim().length < 2 ||
+      newDestinationAddress.trim().length < 2 ||
+      newParcelDescription.trim().length < 2
+    ) {
+      setCreateFormError(
+        'Please enter at least 2 characters for Sender Name, Sender Address, Receiver Name, Receiver Delivery Address, and Parcel Contents/Description.'
+      );
+      return;
+    }
+
+    const originCityVal = newOriginCity.trim().length >= 2 ? newOriginCity.trim() : originHub.city;
+    const destCityVal =
+      newDestinationCity.trim().length >= 2 ? newDestinationCity.trim() : destHub.city;
 
     const currentPos =
       statusOption.stageIndex <= 1
@@ -550,7 +579,7 @@ export default function AdminPortalPage() {
     const created: TrackableParcel = {
       waybill: cleanedCode,
       status: statusOption.label,
-      statusExplanation: `Consignment ${cleanedCode} (${newWeight.trim() || '5.0 kg'}, ${newParcelDescription.trim()}) shipped by ${newSenderName.trim()} from ${originCityVal} to ${newRecipient.trim()} in ${destCityVal}. ${newHandlingProtocol.trim()}.`,
+      statusExplanation: `Consignment ${cleanedCode} (${newWeight.trim() || '5.0 kg'}, ${newParcelDescription.trim()}) shipped by ${newSenderName.trim()} from ${originCityVal} to ${newRecipient.trim()} in ${destCityVal}. ${newHandlingProtocol.trim() || 'Standard Handling'}.`,
       nextAction:
         statusOption.stageIndex >= 4 && statusOption.label.includes('Delivered')
           ? `Delivered to ${newRecipient.trim()} at ${newDestinationAddress.trim()}.`
@@ -633,6 +662,8 @@ export default function AdminPortalPage() {
       setScanNotice(
         `Registered live parcel ${created.waybill} with sender, receiver, and ${created.photos?.length ?? 0} picture(s).`
       );
+    } catch (err) {
+      setCreateFormError(`Could not create parcel: ${formatActionError(err)}`);
     } finally {
       setBusyAction(false);
     }
@@ -643,6 +674,8 @@ export default function AdminPortalPage() {
     try {
       await seedOrResetSampleParcelsInFirestore();
       setScanNotice('Synced and restored the 3 live sample parcels to Firestore.');
+    } catch (err) {
+      setScanNotice(`Could not reset samples: ${formatActionError(err)}`);
     } finally {
       setBusyAction(false);
     }
@@ -653,6 +686,8 @@ export default function AdminPortalPage() {
     try {
       await deleteParcelInFirestore(waybill);
       setScanNotice(`Removed consignment ${waybill}.`);
+    } catch (err) {
+      setScanNotice(`Could not remove parcel: ${formatActionError(err)}`);
     } finally {
       setBusyAction(false);
     }
@@ -671,6 +706,8 @@ export default function AdminPortalPage() {
       });
       setCourierName('');
       setCourierRoute('');
+    } catch (err) {
+      setScanNotice(`Could not add courier: ${formatActionError(err)}`);
     } finally {
       setBusyAction(false);
     }
@@ -954,7 +991,7 @@ export default function AdminPortalPage() {
                 </div>
               )}
 
-              <form onSubmit={handleCreateParcel} className="space-y-7">
+              <form onSubmit={handleCreateParcel} noValidate className="space-y-7">
                 {/* 1. Waybill, Hubs & Dispatch Status */}
                 <div className="space-y-3">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#F5DABF]/85">
@@ -1081,27 +1118,25 @@ export default function AdminPortalPage() {
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
-                          Sender Phone *
+                          Sender Phone
                         </label>
                         <input
                           type="tel"
                           value={newSenderPhone}
                           onChange={(e) => setNewSenderPhone(e.target.value)}
                           placeholder="+44 20 7946 0192"
-                          required
                           className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
                         />
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
-                          Sender Email *
+                          Sender Email
                         </label>
                         <input
-                          type="email"
+                          type="text"
                           value={newSenderEmail}
                           onChange={(e) => setNewSenderEmail(e.target.value)}
                           placeholder="dispatch@sender.com"
-                          required
                           className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
                         />
                       </div>
@@ -1155,27 +1190,25 @@ export default function AdminPortalPage() {
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
-                          Receiver Phone *
+                          Receiver Phone
                         </label>
                         <input
                           type="tel"
                           value={newRecipientPhone}
                           onChange={(e) => setNewRecipientPhone(e.target.value)}
                           placeholder="+1 346 525 4839"
-                          required
                           className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
                         />
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
-                          Receiver Email *
+                          Receiver Email
                         </label>
                         <input
-                          type="email"
+                          type="text"
                           value={newRecipientEmail}
                           onChange={(e) => setNewRecipientEmail(e.target.value)}
                           placeholder="recipient@company.com"
-                          required
                           className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
                         />
                       </div>
@@ -1406,6 +1439,12 @@ export default function AdminPortalPage() {
                   )}
                 </div>
 
+                {createFormError && (
+                  <div className="rounded-lg bg-[#6C151E] border border-[#F5DABF]/45 px-4 py-2.5 text-xs text-[#F5DABF]">
+                    {createFormError}
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-[#F5DABF]/15">
                   <button
                     type="button"
@@ -1598,9 +1637,11 @@ export default function AdminPortalPage() {
                       }
                       className="px-3 py-1.5 text-xs rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF] focus:ring-1 focus:ring-[#6C151E]"
                     >
-                      <option>In Transit · Customs Pre-Cleared</option>
-                      <option>Out for Final-Mile Delivery</option>
-                      <option>Delivered &amp; Signed</option>
+                      {INITIAL_STATUS_OPTIONS.map((opt) => (
+                        <option key={opt.label} value={opt.label}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
