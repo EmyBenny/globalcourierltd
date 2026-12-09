@@ -13,7 +13,7 @@ import {
   updateDoc,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   extractWaybillCode,
   findParcelInList,
@@ -43,9 +43,10 @@ export interface QuoteInquiryRecord {
   status: 'New' | 'Quoted' | 'Booked';
 }
 
-function clampString(val: string, maxLen: number, fallback = ''): string {
-  const trimmed = (val || fallback).trim();
-  return trimmed.slice(0, maxLen);
+function clampString(val: string, maxLen: number, fallback = '', minLen = 0): string {
+  const trimmed = (val || '').trim();
+  const resolved = trimmed.length >= minLen ? trimmed : (fallback || trimmed).trim();
+  return resolved.slice(0, maxLen);
 }
 
 function sanitizeGeoPoint(pt: GeoPoint): GeoPoint {
@@ -133,45 +134,45 @@ function docToHistoryEvent(data: Record<string, unknown>, id: string): ParcelHis
 function buildParcelPayload(parcel: TrackableParcel, checkpointCount: number) {
   return {
     waybill: clampString(parcel.waybill, 32),
-    status: clampString(parcel.status, 120, 'Parcel Registered'),
-    statusExplanation: clampString(parcel.statusExplanation, 1200, 'Registered in Global Courier Ltd system.'),
-    nextAction: clampString(parcel.nextAction, 600, 'Scheduled for dispatch.'),
+    status: clampString(parcel.status, 120, 'Parcel Registered', 2),
+    statusExplanation: clampString(parcel.statusExplanation, 1200, 'Registered in Global Courier Ltd system.', 2),
+    nextAction: clampString(parcel.nextAction, 600, 'Scheduled for dispatch.', 2),
     currentStageIndex: Math.max(0, Math.min(4, Math.trunc(parcel.currentStageIndex))),
-    originCity: clampString(parcel.originCity, 120, 'Origin Hub'),
-    originFacility: clampString(parcel.originFacility, 180, 'Origin Dispatch Facility'),
-    originCode: clampString(parcel.originCode, 16, 'GLC'),
+    originCity: clampString(parcel.originCity, 120, 'Origin Hub', 2),
+    originFacility: clampString(parcel.originFacility, 180, 'Origin Dispatch Facility', 2),
+    originCode: clampString(parcel.originCode, 16, 'GLC', 2),
     originPosition: sanitizeGeoPoint(parcel.originPosition),
     currentPosition: sanitizeGeoPoint(parcel.currentPosition),
-    currentLocationLabel: clampString(parcel.currentLocationLabel, 180, 'Dispatch Hub'),
-    currentLocationDetails: clampString(parcel.currentLocationDetails, 400, 'Parcel registered.'),
+    currentLocationLabel: clampString(parcel.currentLocationLabel, 180, 'Dispatch Hub', 2),
+    currentLocationDetails: clampString(parcel.currentLocationDetails, 400, 'Parcel registered.', 2),
     activeGroundOrigin: sanitizeGeoPoint(parcel.activeGroundOrigin),
-    activeGroundOriginLabel: clampString(parcel.activeGroundOriginLabel, 180, 'Dispatch Hub'),
-    destinationCity: clampString(parcel.destinationCity, 120, 'Destination City'),
-    destinationAddress: clampString(parcel.destinationAddress, 240, 'Destination Address'),
-    destinationCode: clampString(parcel.destinationCode, 16, 'DEST'),
+    activeGroundOriginLabel: clampString(parcel.activeGroundOriginLabel, 180, 'Dispatch Hub', 2),
+    destinationCity: clampString(parcel.destinationCity, 120, 'Destination City', 2),
+    destinationAddress: clampString(parcel.destinationAddress, 240, 'Destination Address', 2),
+    destinationCode: clampString(parcel.destinationCode, 16, 'DEST', 2),
     destinationPosition: sanitizeGeoPoint(parcel.destinationPosition),
-    service: clampString(parcel.service, 120, 'Air Express Priority'),
-    incoterms: clampString(parcel.incoterms, 120, 'DDP · Duties Pre-Paid'),
-    weight: clampString(parcel.weight, 64, '1.0 kg'),
-    dimensions: clampString(parcel.dimensions, 100, '30 × 20 × 15 cm'),
-    pieceCount: clampString(parcel.pieceCount, 80, '1 Parcel'),
-    flightRef: clampString(parcel.flightRef, 120, 'Flight GC-200'),
-    customsEntryRef: clampString(parcel.customsEntryRef, 80, 'GLC-CUS-10000'),
-    customsStatus: clampString(parcel.customsStatus, 160, 'Pre-Cleared Electronic Manifest'),
-    securitySeal: clampString(parcel.securitySeal, 80, 'SEAL-GLC-10000'),
-    handlingProtocol: clampString(parcel.handlingProtocol, 160, 'Chain-of-Custody Verification'),
-    shipper: clampString(parcel.shipper, 180, 'Sender'),
+    service: clampString(parcel.service, 120, 'Air Express Priority', 2),
+    incoterms: clampString(parcel.incoterms, 120, 'DDP · Duties Pre-Paid', 2),
+    weight: clampString(parcel.weight, 64, '1.0 kg', 1),
+    dimensions: clampString(parcel.dimensions, 100, '30 × 20 × 15 cm', 1),
+    pieceCount: clampString(parcel.pieceCount, 80, '1 Parcel', 1),
+    flightRef: clampString(parcel.flightRef, 120, 'Flight GC-200', 1),
+    customsEntryRef: clampString(parcel.customsEntryRef, 80, 'GLC-CUS-10000', 1),
+    customsStatus: clampString(parcel.customsStatus, 160, 'Pre-Cleared Electronic Manifest', 1),
+    securitySeal: clampString(parcel.securitySeal, 80, 'SEAL-GLC-10000', 1),
+    handlingProtocol: clampString(parcel.handlingProtocol, 160, 'Chain-of-Custody Verification', 1),
+    shipper: clampString(parcel.shipper, 180, 'Sender', 1),
     senderPhone: clampString(parcel.senderPhone ?? '', 64),
     senderEmail: clampString(parcel.senderEmail ?? '', 160),
     senderAddress: clampString(parcel.senderAddress ?? '', 240),
-    recipient: clampString(parcel.recipient, 180, 'Recipient'),
+    recipient: clampString(parcel.recipient, 180, 'Recipient', 1),
     recipientPhone: clampString(parcel.recipientPhone ?? '', 64),
     recipientEmail: clampString(parcel.recipientEmail ?? '', 160),
     parcelDescription: clampString(parcel.parcelDescription ?? '', 500),
     declaredValue: clampString(parcel.declaredValue ?? '', 80),
     photoCount: Math.max(0, Math.min(12, Math.trunc(parcel.photos?.length ?? 0))),
-    dispatchedDate: clampString(parcel.dispatchedDate, 80, 'Today'),
-    estimatedDelivery: clampString(parcel.estimatedDelivery, 80, 'Pending'),
+    dispatchedDate: clampString(parcel.dispatchedDate, 80, 'Today', 1),
+    estimatedDelivery: clampString(parcel.estimatedDelivery, 80, 'Pending', 1),
     checkpointCount: Math.max(0, Math.min(500, Math.trunc(checkpointCount))),
   };
 }
@@ -286,7 +287,8 @@ export function subscribeToParcelByWaybill(
  * Real-time subscription to all parcels for authenticated Admins.
  */
 export function subscribeToAdminParcels(
-  onUpdate: (parcels: TrackableParcel[]) => void
+  onUpdate: (parcels: TrackableParcel[]) => void,
+  onError?: (err: unknown) => void
 ): Unsubscribe {
   const path = 'parcels';
   const q = query(collection(db, path), orderBy('updatedAt', 'desc'), limit(50));
@@ -300,7 +302,11 @@ export function subscribeToAdminParcels(
       onUpdate(list);
     },
     (err) => {
-      handleFirestoreError(err, OperationType.LIST, path);
+      if (onError) {
+        onError(err);
+      } else {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
     }
   );
 }
@@ -423,6 +429,11 @@ export function subscribeToQuotes(
 }
 
 export async function createParcelInFirestore(parcel: TrackableParcel): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('Admin session expired. Please sign in again.');
+  }
+  await auth.currentUser.getIdToken(true);
+
   const waybill = clampString(extractWaybillCode(parcel.waybill), 32);
   const path = `parcels/${waybill}`;
   const parcelRef = doc(db, 'parcels', waybill);
@@ -440,31 +451,42 @@ export async function createParcelInFirestore(parcel: TrackableParcel): Promise<
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
 
-    for (let i = 0; i < parcel.history.length; i++) {
-      const evt = parcel.history[i];
-      const evtId = clampString(evt.id, 64);
+  for (let i = 0; i < parcel.history.length; i++) {
+    const evt = parcel.history[i];
+    const evtId = clampString(evt.id, 64, `${waybill}-${i + 1}`, 1);
+    const evtPath = `parcels/${waybill}/history/${evtId}`;
+    try {
       await setDoc(doc(db, 'parcels', waybill, 'history', evtId), {
         id: evtId,
         orderIndex: i,
-        date: clampString(evt.date, 40),
-        localTime: clampString(evt.localTime, 40),
-        utcTime: clampString(evt.utcTime, 40),
-        hubCode: clampString(evt.hubCode, 24),
-        location: clampString(evt.location, 200),
-        title: clampString(evt.title, 160),
-        explanation: clampString(evt.explanation, 1000),
-        scanCode: clampString(evt.scanCode, 32),
+        date: clampString(evt.date, 40, 'Today', 1),
+        localTime: clampString(evt.localTime, 40, '00:00 UTC', 1),
+        utcTime: clampString(evt.utcTime, 40, '00:00 UTC', 1),
+        hubCode: clampString(evt.hubCode, 24, 'GLC-HUB', 1),
+        location: clampString(evt.location, 200, 'Origin Hub', 1),
+        title: clampString(evt.title, 160, 'Parcel Registered', 1),
+        explanation: clampString(evt.explanation, 1000, 'Parcel registered.', 1),
+        scanCode: clampString(evt.scanCode, 32, 'COL-100', 1),
         completed: Boolean(evt.completed),
         isCurrent: Boolean(evt.isCurrent),
         createdAt: serverTimestamp(),
       });
+    } catch (err) {
+      await deleteDoc(parcelRef).catch(() => {});
+      handleFirestoreError(err, OperationType.CREATE, evtPath);
     }
+  }
 
-    const photos = parcel.photos ?? [];
-    for (let i = 0; i < photos.length; i++) {
-      const photo = photos[i];
-      const photoId = clampString(photo.id, 64);
+  const photos = parcel.photos ?? [];
+  for (let i = 0; i < photos.length; i++) {
+    const photo = photos[i];
+    const photoId = clampString(photo.id, 64, `ph-${i + 1}`, 1);
+    const photoPath = `parcels/${waybill}/photos/${photoId}`;
+    try {
       await setDoc(doc(db, 'parcels', waybill, 'photos', photoId), {
         id: photoId,
         orderIndex: i,
@@ -472,9 +494,10 @@ export async function createParcelInFirestore(parcel: TrackableParcel): Promise<
         caption: clampString(photo.caption, 160),
         createdAt: serverTimestamp(),
       });
+    } catch (err) {
+      await deleteDoc(parcelRef).catch(() => {});
+      handleFirestoreError(err, OperationType.CREATE, photoPath);
     }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 

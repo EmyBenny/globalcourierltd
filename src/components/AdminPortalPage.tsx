@@ -161,9 +161,21 @@ const generateWaybillCode = () => `GLC-${Math.floor(100000 + Math.random() * 899
 function formatActionError(err: unknown): string {
   if (err instanceof Error) {
     try {
-      const parsed = JSON.parse(err.message) as { error?: string; path?: string };
+      const parsed = JSON.parse(err.message) as {
+        error?: string;
+        path?: string;
+        authInfo?: {
+          email?: string | null;
+          providerInfo?: { providerId?: string | null }[];
+        };
+      };
       if (parsed && typeof parsed.error === 'string') {
-        return `${parsed.error}${parsed.path ? ` (${parsed.path})` : ''}`;
+        const who = parsed.authInfo?.email
+          ? ` [Account: ${parsed.authInfo.email}]`
+          : ' [Not signed in]';
+        return `${parsed.error}${parsed.path ? ` (${parsed.path})` : ''}${
+          parsed.error.toLowerCase().includes('permission') ? who : ''
+        }`;
       }
     } catch {
       // plain error message
@@ -261,13 +273,20 @@ export default function AdminPortalPage() {
   useEffect(() => {
     if (!authReady || !isAuthorizedAdmin) return;
 
-    const unsubParcels = subscribeToAdminParcels((list) => {
-      setParcels(list);
-      setSelectedWaybill((cur) => {
-        if (cur && list.some((p) => p.waybill === cur)) return cur;
-        return list[0]?.waybill ?? '';
-      });
-    });
+    const unsubParcels = subscribeToAdminParcels(
+      (list) => {
+        setParcels(list);
+        setSelectedWaybill((cur) => {
+          if (cur && list.some((p) => p.waybill === cur)) return cur;
+          return list[0]?.waybill ?? '';
+        });
+      },
+      (err) => {
+        setScanNotice(
+          `Database permission notice: ${err instanceof Error ? err.message : 'Unable to load parcels.'}`
+        );
+      }
+    );
     const unsubCouriers = subscribeToCouriers(setCouriers);
     const unsubQuotes = subscribeToQuotes(setQuotes);
 

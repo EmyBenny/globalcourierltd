@@ -31,9 +31,13 @@ service cloud.firestore {
 
     function isBootstrappedAdmin() {
       return isSignedIn() &&
-        request.auth.token.firebase.sign_in_provider == 'password' &&
-        (request.auth.token.email == 'admin@portal.com' ||
-          request.auth.token.email == 'uzorbenny51@gmail.com');
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        (
+          request.auth.token.email.lower() == 'admin@portal.com' ||
+          (request.auth.token.email.lower() == 'uzorbenny51@gmail.com' &&
+            request.auth.token.email_verified == true)
+        );
     }
 
     function isAdmin() {
