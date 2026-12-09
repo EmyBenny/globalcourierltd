@@ -7,6 +7,7 @@ import {
 } from 'firebase/auth';
 import {
   ArrowUpRight,
+  Camera,
   Check,
   CheckCircle2,
   Copy,
@@ -22,22 +23,28 @@ import {
   RotateCcw,
   ShieldCheck,
   Trash2,
+  Upload,
   UserCheck,
+  X,
 } from 'lucide-react';
 import GlobalCourierLogo from './GlobalCourierLogo';
 import { WHATSAPP_DISPLAY_PHONE, WHATSAPP_E164 } from './WhatsAppChatWidget';
-import type { ParcelHistoryEvent, TrackableParcel } from '../data/shipments';
+import type { ParcelHistoryEvent, ParcelPhoto, TrackableParcel } from '../data/shipments';
 import { auth, isAdminEmail } from '../lib/firebase';
+import { compressParcelPhotoFile } from '../lib/imageUpload';
 import {
   addCourierInFirestore,
+  addParcelPhotoInFirestore,
   appendCheckpointInFirestore,
   createParcelInFirestore,
   deleteParcelInFirestore,
+  deleteParcelPhotoInFirestore,
   removeCourierInFirestore,
   seedOrResetSampleParcelsInFirestore,
   subscribeToAdminParcels,
   subscribeToCouriers,
   subscribeToParcelHistory,
+  subscribeToParcelPhotos,
   subscribeToQuotes,
   updateParcelStatusInFirestore,
   updateQuoteStatusInFirestore,
@@ -45,58 +52,111 @@ import {
   type QuoteInquiryRecord,
 } from '../lib/firestoreSync';
 
-const PRESET_CORRIDORS: Record<
-  string,
-  {
-    originCity: string;
-    originFacility: string;
-    originCode: string;
-    originPosition: { lat: number; lng: number };
-    currentPosition: { lat: number; lng: number };
-    activeGroundOrigin: { lat: number; lng: number };
-    activeGroundOriginLabel: string;
-    destinationCity: string;
-    destinationCode: string;
-    destinationPosition: { lat: number; lng: number };
-  }
-> = {
-  'FRA-JFK': {
-    originCity: 'Frankfurt, Germany',
-    originFacility: 'Frankfurt CargoCity South',
-    originCode: 'FRA',
-    originPosition: { lat: 50.0379, lng: 8.5622 },
-    currentPosition: { lat: 40.758, lng: -73.9855 },
-    activeGroundOrigin: { lat: 40.758, lng: -73.9855 },
-    activeGroundOriginLabel: 'Midtown West Dispatch Hub, New York',
-    destinationCity: 'New York, United States',
-    destinationCode: 'JFK',
-    destinationPosition: { lat: 40.7529, lng: -73.9749 },
+interface HubPreset {
+  code: string;
+  label: string;
+  city: string;
+  facility: string;
+  position: { lat: number; lng: number };
+}
+
+const HUB_PRESETS: Record<string, HubPreset> = {
+  FRA: {
+    code: 'FRA',
+    label: 'Frankfurt, Germany (FRA)',
+    city: 'Frankfurt, Germany',
+    facility: 'Frankfurt CargoCity South',
+    position: { lat: 50.0379, lng: 8.5622 },
   },
-  'LHR-SIN': {
-    originCity: 'London, United Kingdom',
-    originFacility: 'London Heathrow Bonded Hub',
-    originCode: 'LHR',
-    originPosition: { lat: 51.47, lng: -0.4543 },
-    currentPosition: { lat: 1.3521, lng: 103.8198 },
-    activeGroundOrigin: { lat: 1.3644, lng: 103.9915 },
-    activeGroundOriginLabel: 'Singapore Changi Airfreight Centre',
-    destinationCity: 'Singapore',
-    destinationCode: 'SIN',
-    destinationPosition: { lat: 1.2797, lng: 103.8545 },
+  LHR: {
+    code: 'LHR',
+    label: 'London Heathrow, UK (LHR)',
+    city: 'London, United Kingdom',
+    facility: 'London Heathrow Bonded Hub',
+    position: { lat: 51.47, lng: -0.4543 },
   },
-  'ZRH-YYZ': {
-    originCity: 'Zurich, Switzerland',
-    originFacility: 'Zurich Airport Pharma Dispatch Vault',
-    originCode: 'ZRH',
-    originPosition: { lat: 47.4647, lng: 8.5492 },
-    currentPosition: { lat: 43.6596, lng: -79.3889 },
-    activeGroundOrigin: { lat: 43.6777, lng: -79.6248 },
-    activeGroundOriginLabel: 'Toronto Pearson Bonded Terminal',
-    destinationCity: 'Toronto, Canada',
-    destinationCode: 'YYZ',
-    destinationPosition: { lat: 43.6596, lng: -79.3889 },
+  JFK: {
+    code: 'JFK',
+    label: 'New York JFK, USA (JFK)',
+    city: 'New York, United States',
+    facility: 'JFK International Airfreight Building 78',
+    position: { lat: 40.7529, lng: -73.9749 },
+  },
+  SIN: {
+    code: 'SIN',
+    label: 'Singapore Changi (SIN)',
+    city: 'Singapore',
+    facility: 'Singapore Changi Airfreight Centre',
+    position: { lat: 1.3644, lng: 103.9915 },
+  },
+  ZRH: {
+    code: 'ZRH',
+    label: 'Zurich, Switzerland (ZRH)',
+    city: 'Zurich, Switzerland',
+    facility: 'Zurich Airport Pharma Dispatch Vault',
+    position: { lat: 47.4647, lng: 8.5492 },
+  },
+  YYZ: {
+    code: 'YYZ',
+    label: 'Toronto Pearson, Canada (YYZ)',
+    city: 'Toronto, Canada',
+    facility: 'Toronto Pearson Bonded Terminal',
+    position: { lat: 43.6596, lng: -79.3889 },
+  },
+  DXB: {
+    code: 'DXB',
+    label: 'Dubai, UAE (DXB)',
+    city: 'Dubai, United Arab Emirates',
+    facility: 'Dubai Jebel Ali Bonded Logistics Hub',
+    position: { lat: 25.2532, lng: 55.3657 },
+  },
+  LOS: {
+    code: 'LOS',
+    label: 'Lagos, Nigeria (LOS)',
+    city: 'Lagos, Nigeria',
+    facility: 'Murtala Muhammed Cargo Terminal',
+    position: { lat: 6.5774, lng: 3.3212 },
+  },
+  HKG: {
+    code: 'HKG',
+    label: 'Hong Kong (HKG)',
+    city: 'Hong Kong SAR',
+    facility: 'Hong Kong SuperTerminal 1',
+    position: { lat: 22.308, lng: 113.9185 },
+  },
+  NRT: {
+    code: 'NRT',
+    label: 'Tokyo Narita, Japan (NRT)',
+    city: 'Tokyo, Japan',
+    facility: 'Tokyo Narita Express Cargo Hub',
+    position: { lat: 35.772, lng: 140.3929 },
+  },
+  CDG: {
+    code: 'CDG',
+    label: 'Paris CDG, France (CDG)',
+    city: 'Paris, France',
+    facility: 'Paris Charles de Gaulle Cargo Hub',
+    position: { lat: 49.0097, lng: 2.5479 },
+  },
+  SYD: {
+    code: 'SYD',
+    label: 'Sydney, Australia (SYD)',
+    city: 'Sydney, Australia',
+    facility: 'Sydney Kingsford Smith Freight Terminal',
+    position: { lat: -33.9399, lng: 151.1753 },
   },
 };
+
+const INITIAL_STATUS_OPTIONS = [
+  { label: 'Parcel Registered · Awaiting Dispatch', stageIndex: 0 },
+  { label: 'Export Customs Clearance Approved', stageIndex: 1 },
+  { label: 'In Transit · Customs Pre-Cleared', stageIndex: 2 },
+  { label: 'Arrived at Destination Hub · Import Clearance', stageIndex: 3 },
+  { label: 'Out for Final-Mile Delivery', stageIndex: 4 },
+  { label: 'Delivered & Signed', stageIndex: 4 },
+];
+
+const generateWaybillCode = () => `GLC-${Math.floor(100000 + Math.random() * 899999)}`;
 
 export default function AdminPortalPage() {
   const [authReady, setAuthReady] = useState(false);
@@ -109,6 +169,7 @@ export default function AdminPortalPage() {
 
   const [parcels, setParcels] = useState<TrackableParcel[]>([]);
   const [selectedHistory, setSelectedHistory] = useState<ParcelHistoryEvent[]>([]);
+  const [selectedPhotos, setSelectedPhotos] = useState<ParcelPhoto[]>([]);
   const [couriers, setCouriers] = useState<AdminCourier[]>([]);
   const [quotes, setQuotes] = useState<QuoteInquiryRecord[]>([]);
 
@@ -116,6 +177,7 @@ export default function AdminPortalPage() {
   const [copiedWaybill, setCopiedWaybill] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
+  const [lastCreatedWaybill, setLastCreatedWaybill] = useState<string | null>(null);
 
   // Checkpoint form state
   const [scanTitle, setScanTitle] = useState('');
@@ -124,15 +186,44 @@ export default function AdminPortalPage() {
   const [scanExplanation, setScanExplanation] = useState('');
   const [scanNotice, setScanNotice] = useState<string | null>(null);
 
-  // New parcel creation state
-  const [newCode, setNewCode] = useState(
-    () => `GLC-${Math.floor(100000 + Math.random() * 899999)}`
+  // New parcel creation state (Tracking, Sender, Receiver, Parcel, Photos)
+  const [newCode, setNewCode] = useState(generateWaybillCode);
+  const [newOriginHub, setNewOriginHub] = useState<string>('LHR');
+  const [newDestHub, setNewDestHub] = useState<string>('JFK');
+  const [newInitialStatus, setNewInitialStatus] = useState<string>(
+    'In Transit · Customs Pre-Cleared'
   );
-  const [newCorridor, setNewCorridor] = useState<string>('FRA-JFK');
+  const [newEstimatedDelivery, setNewEstimatedDelivery] = useState('Tomorrow · 14:00 Local');
+
+  // Sender fields
+  const [newSenderName, setNewSenderName] = useState('');
+  const [newSenderPhone, setNewSenderPhone] = useState('');
+  const [newSenderEmail, setNewSenderEmail] = useState('');
+  const [newOriginCity, setNewOriginCity] = useState(HUB_PRESETS.LHR.city);
+  const [newSenderAddress, setNewSenderAddress] = useState('');
+
+  // Receiver fields
   const [newRecipient, setNewRecipient] = useState('');
+  const [newRecipientPhone, setNewRecipientPhone] = useState('');
+  const [newRecipientEmail, setNewRecipientEmail] = useState('');
+  const [newDestinationCity, setNewDestinationCity] = useState(HUB_PRESETS.JFK.city);
   const [newDestinationAddress, setNewDestinationAddress] = useState('');
-  const [newWeight, setNewWeight] = useState('5.0 kg');
+
+  // Parcel details & pictures
+  const [newParcelDescription, setNewParcelDescription] = useState('');
   const [newService, setNewService] = useState('Air Express Priority');
+  const [newWeight, setNewWeight] = useState('5.0 kg');
+  const [newDimensions, setNewDimensions] = useState('40 × 30 × 20 cm');
+  const [newPieceCount, setNewPieceCount] = useState('1 Sealed Parcel');
+  const [newDeclaredValue, setNewDeclaredValue] = useState('$1,250 USD');
+  const [newIncoterms, setNewIncoterms] = useState('DDP · Duties Pre-Paid');
+  const [newHandlingProtocol, setNewHandlingProtocol] = useState(
+    'Direct Chain-of-Custody Signature Verification'
+  );
+  const [newPhotos, setNewPhotos] = useState<ParcelPhoto[]>([]);
+  const [newPhotoUrlInput, setNewPhotoUrlInput] = useState('');
+  const [photoUploadBusy, setPhotoUploadBusy] = useState(false);
+  const [createFormError, setCreateFormError] = useState<string | null>(null);
 
   // New courier state
   const [courierName, setCourierName] = useState('');
@@ -178,10 +269,15 @@ export default function AdminPortalPage() {
   useEffect(() => {
     if (!authReady || !isAuthorizedAdmin || !selectedParcel?.waybill) {
       setSelectedHistory([]);
+      setSelectedPhotos([]);
       return;
     }
     const unsubHist = subscribeToParcelHistory(selectedParcel.waybill, setSelectedHistory);
-    return unsubHist;
+    const unsubPhotos = subscribeToParcelPhotos(selectedParcel.waybill, setSelectedPhotos);
+    return () => {
+      unsubHist();
+      unsubPhotos();
+    };
   }, [authReady, isAuthorizedAdmin, selectedParcel?.waybill]);
 
   const handleEmailPasswordSignIn = async (e: React.FormEvent) => {
@@ -309,57 +405,206 @@ export default function AdminPortalPage() {
     }
   };
 
+  const handlePhotoFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setCreateFormError(null);
+    setPhotoUploadBusy(true);
+    try {
+      const remainingSlots = Math.max(0, 6 - newPhotos.length);
+      const selectedFiles = Array.from(files).slice(0, remainingSlots);
+      const added: ParcelPhoto[] = [];
+      for (const file of selectedFiles) {
+        const dataUrl = await compressParcelPhotoFile(file);
+        added.push({
+          id: `ph-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
+          dataUrl,
+          caption: file.name.replace(/\.[^.]+$/, '').slice(0, 100) || 'Parcel Inspection Photo',
+        });
+      }
+      setNewPhotos((prev) => [...prev, ...added].slice(0, 6));
+    } catch (err) {
+      setCreateFormError(
+        err instanceof Error ? err.message : 'Unable to process selected image.'
+      );
+    } finally {
+      setPhotoUploadBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleAddPhotoUrl = () => {
+    const trimmed = newPhotoUrlInput.trim();
+    if (!trimmed) return;
+    if (!trimmed.startsWith('https://')) {
+      setCreateFormError('Photo URL must begin with https://');
+      return;
+    }
+    if (newPhotos.length >= 6) {
+      setCreateFormError('Maximum 6 pictures per parcel.');
+      return;
+    }
+    setCreateFormError(null);
+    setNewPhotos((prev) => [
+      ...prev,
+      {
+        id: `ph-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
+        dataUrl: trimmed,
+        caption: 'Parcel Verification Photo',
+      },
+    ]);
+    setNewPhotoUrlInput('');
+  };
+
+  const handleSelectedParcelPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !selectedParcel) return;
+    if (selectedPhotos.length >= 6) {
+      setScanNotice('Maximum 6 photos allowed per parcel.');
+      return;
+    }
+    setBusyAction(true);
+    try {
+      const file = files[0];
+      const dataUrl = await compressParcelPhotoFile(file);
+      const photo: ParcelPhoto = {
+        id: `ph-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`,
+        dataUrl,
+        caption: file.name.replace(/\.[^.]+$/, '').slice(0, 100) || 'Dispatch Verification Photo',
+      };
+      await addParcelPhotoInFirestore(selectedParcel.waybill, photo, selectedPhotos.length);
+      setScanNotice(`Added new picture to ${selectedParcel.waybill}.`);
+    } catch (err) {
+      setScanNotice(err instanceof Error ? err.message : 'Unable to attach picture.');
+    } finally {
+      setBusyAction(false);
+      e.target.value = '';
+    }
+  };
+
   const handleCreateParcel = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCreateFormError(null);
     const cleanedCode = newCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '-');
-    const corridor = PRESET_CORRIDORS[newCorridor] ?? PRESET_CORRIDORS['FRA-JFK'];
-    if (!cleanedCode || !newRecipient.trim() || !newDestinationAddress.trim()) {
+    const originHub = HUB_PRESETS[newOriginHub] ?? HUB_PRESETS.LHR;
+    const destHub = HUB_PRESETS[newDestHub] ?? HUB_PRESETS.JFK;
+    const statusOption =
+      INITIAL_STATUS_OPTIONS.find((s) => s.label === newInitialStatus) ?? INITIAL_STATUS_OPTIONS[2];
+
+    if (
+      !cleanedCode ||
+      cleanedCode.length < 4 ||
+      !newSenderName.trim() ||
+      !newSenderAddress.trim() ||
+      !newRecipient.trim() ||
+      !newDestinationAddress.trim() ||
+      !newParcelDescription.trim()
+    ) {
+      setCreateFormError(
+        'Please complete Tracking Code, Sender Name & Address, Receiver Name & Address, and Parcel Description.'
+      );
       return;
     }
 
+    const originCityVal = newOriginCity.trim() || originHub.city;
+    const destCityVal = newDestinationCity.trim() || destHub.city;
+
+    const currentPos =
+      statusOption.stageIndex <= 1
+        ? originHub.position
+        : statusOption.stageIndex === 2
+          ? {
+              lat: Number(((originHub.position.lat + destHub.position.lat) / 2).toFixed(4)),
+              lng: Number(((originHub.position.lng + destHub.position.lng) / 2).toFixed(4)),
+            }
+          : destHub.position;
+
+    const activeGroundOrigin =
+      statusOption.stageIndex <= 1 ? originHub.position : destHub.position;
+    const activeGroundOriginLabel =
+      statusOption.stageIndex <= 1 ? originHub.facility : destHub.facility;
+
+    const currentLocationLabel =
+      statusOption.stageIndex === 0
+        ? `${originHub.facility} · Intake Desk`
+        : statusOption.stageIndex === 1
+          ? `${originHub.code} Export Customs Bonded Gate`
+          : statusOption.stageIndex === 2
+            ? `Air Corridor · ${originHub.code} → ${destHub.code}`
+            : statusOption.stageIndex === 3
+              ? `${destHub.facility} · Import Clearance`
+              : statusOption.label.includes('Delivered')
+                ? `Delivered · ${newDestinationAddress.trim()}`
+                : `${destHub.code} Local Courier Dispatch Route`;
+
+    const now = new Date();
+    const dateStr = now.toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const utcStr = now.toISOString().slice(11, 16) + ' UTC';
+    const flightNumber = `Flight GC-${Math.floor(200 + Math.random() * 700)}`;
+    const sealNumber = `SEAL-${originHub.code}-${Math.floor(10000 + Math.random() * 89999)}`;
+
     const created: TrackableParcel = {
       waybill: cleanedCode,
-      status: 'In Transit · Customs Pre-Cleared',
-      statusExplanation: `Consignment ${cleanedCode} (${newWeight}) is routed on Global Courier Ltd ${newService} from ${corridor.originCity} to ${corridor.destinationCity}. Electronic pre-clearance has been filed ahead of destination hub arrival.`,
-      nextAction: `Scheduled for ground dispatch from ${corridor.activeGroundOriginLabel} to ${newDestinationAddress.trim()}.`,
-      currentStageIndex: 2,
-      originCity: corridor.originCity,
-      originFacility: corridor.originFacility,
-      originCode: corridor.originCode,
-      originPosition: corridor.originPosition,
-      currentPosition: corridor.currentPosition,
-      currentLocationLabel: corridor.activeGroundOriginLabel,
-      currentLocationDetails: `Active consignment handled under ${newService}.`,
-      activeGroundOrigin: corridor.activeGroundOrigin,
-      activeGroundOriginLabel: corridor.activeGroundOriginLabel,
-      destinationCity: corridor.destinationCity,
+      status: statusOption.label,
+      statusExplanation: `Consignment ${cleanedCode} (${newWeight.trim() || '5.0 kg'}, ${newParcelDescription.trim()}) shipped by ${newSenderName.trim()} from ${originCityVal} to ${newRecipient.trim()} in ${destCityVal}. ${newHandlingProtocol.trim()}.`,
+      nextAction:
+        statusOption.stageIndex >= 4 && statusOption.label.includes('Delivered')
+          ? `Delivered to ${newRecipient.trim()} at ${newDestinationAddress.trim()}.`
+          : `Scheduled for delivery to ${newRecipient.trim()} at ${newDestinationAddress.trim()} (${newEstimatedDelivery.trim() || 'Tomorrow · 14:00 Local'}).`,
+      currentStageIndex: statusOption.stageIndex,
+      originCity: originCityVal,
+      originFacility: newSenderAddress.trim() || originHub.facility,
+      originCode: originHub.code,
+      originPosition: originHub.position,
+      currentPosition: currentPos,
+      currentLocationLabel,
+      currentLocationDetails: `${newParcelDescription.trim()} · ${newService}`,
+      activeGroundOrigin,
+      activeGroundOriginLabel,
+      destinationCity: destCityVal,
       destinationAddress: newDestinationAddress.trim(),
-      destinationCode: corridor.destinationCode,
-      destinationPosition: corridor.destinationPosition,
+      destinationCode: destHub.code,
+      destinationPosition: destHub.position,
       service: newService,
-      incoterms: 'DDP · Duties Pre-Paid',
+      incoterms: newIncoterms.trim() || 'DDP · Duties Pre-Paid',
       weight: newWeight.trim() || '5.0 kg',
-      dimensions: '40 × 30 × 20 cm',
-      pieceCount: '1 Priority Parcel',
-      flightRef: `Flight GC-${Math.floor(200 + Math.random() * 700)}`,
+      dimensions: newDimensions.trim() || '40 × 30 × 20 cm',
+      pieceCount: newPieceCount.trim() || '1 Sealed Parcel',
+      flightRef: flightNumber,
       customsEntryRef: `GLC-CUS-${Math.floor(10000 + Math.random() * 89999)}`,
-      customsStatus: 'Pre-Cleared Electronic Manifest',
-      securitySeal: `SEAL-${corridor.originCode}-${Math.floor(10000 + Math.random() * 89999)}`,
-      handlingProtocol: 'Direct Chain-of-Custody Verification',
-      shipper: 'Global Courier Ltd Commercial Dispatch',
+      customsStatus:
+        statusOption.stageIndex >= 3
+          ? 'Import Customs Cleared'
+          : 'Pre-Cleared Electronic Manifest',
+      securitySeal: sealNumber,
+      handlingProtocol:
+        newHandlingProtocol.trim() || 'Direct Chain-of-Custody Signature Verification',
+      shipper: newSenderName.trim(),
+      senderPhone: newSenderPhone.trim(),
+      senderEmail: newSenderEmail.trim(),
+      senderAddress: newSenderAddress.trim(),
       recipient: newRecipient.trim(),
-      dispatchedDate: 'Today · Automated Intake',
-      estimatedDelivery: 'Tomorrow · 14:00 Local',
+      recipientPhone: newRecipientPhone.trim(),
+      recipientEmail: newRecipientEmail.trim(),
+      parcelDescription: newParcelDescription.trim(),
+      declaredValue: newDeclaredValue.trim() || '$1,250 USD',
+      dispatchedDate: `${dateStr} · ${utcStr}`,
+      estimatedDelivery: newEstimatedDelivery.trim() || 'Tomorrow · 14:00 Local',
+      photos: newPhotos,
       history: [
         {
           id: `${cleanedCode}-1`,
-          date: 'Today',
-          localTime: '09:00 UTC',
-          utcTime: '09:00 UTC',
-          hubCode: `${corridor.originCode}-HUB`,
-          location: corridor.originFacility,
-          title: 'Consignment Registered & Bonded Intake',
-          explanation: `Waybill ${cleanedCode} created in Global Courier Ltd Admin Portal and verified for ${newService}.`,
+          date: dateStr,
+          localTime: utcStr,
+          utcTime: utcStr,
+          hubCode: `${originHub.code}-HUB`,
+          location: `${newSenderAddress.trim()} (${originCityVal})`,
+          title: statusOption.label,
+          explanation: `Waybill ${cleanedCode} registered by Global Courier Ltd for ${newParcelDescription.trim()}. Sender: ${newSenderName.trim()} → Receiver: ${newRecipient.trim()}.`,
           scanCode: 'COL-100',
           completed: true,
           isCurrent: true,
@@ -371,11 +616,23 @@ export default function AdminPortalPage() {
     try {
       await createParcelInFirestore(created);
       setSelectedWaybill(created.waybill);
-      setNewCode(`GLC-${Math.floor(100000 + Math.random() * 899999)}`);
+      setLastCreatedWaybill(created.waybill);
+      setNewCode(generateWaybillCode());
+      setNewSenderName('');
+      setNewSenderPhone('');
+      setNewSenderEmail('');
+      setNewSenderAddress('');
       setNewRecipient('');
+      setNewRecipientPhone('');
+      setNewRecipientEmail('');
       setNewDestinationAddress('');
+      setNewParcelDescription('');
+      setNewPhotos([]);
+      setNewPhotoUrlInput('');
       setShowCreateForm(false);
-      setScanNotice(`Registered live consignment ${created.waybill}.`);
+      setScanNotice(
+        `Registered live parcel ${created.waybill} with sender, receiver, and ${created.photos?.length ?? 0} picture(s).`
+      );
     } finally {
       setBusyAction(false);
     }
@@ -620,101 +877,549 @@ export default function AdminPortalPage() {
             ))}
           </section>
 
-          {/* Register New Parcel Form */}
-          {showCreateForm && (
-            <section className="rounded-xl bg-[#092A28] border border-[#6C151E] p-6 sm:p-8 space-y-5">
-              <div className="border-b border-[#F5DABF]/15 pb-3">
-                <h2 className="text-lg font-bold text-[#F5DABF]">Register New Consignment</h2>
-                <p className="text-xs text-[#F5DABF]/75">
-                  Creates a live Firestore waybill record immediately trackable on /track.
+          {lastCreatedWaybill && (
+            <section className="rounded-xl bg-[#6C151E] border border-[#F5DABF]/50 p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="text-xs font-semibold text-[#F5DABF]/85">
+                  Parcel Live &amp; Ready for Tracking
+                </div>
+                <div className="text-base sm:text-lg font-bold text-[#F5DABF]">
+                  Tracking Code:{' '}
+                  <span className="font-mono bg-[#092A28] px-2.5 py-0.5 rounded">
+                    {lastCreatedWaybill}
+                  </span>
+                </div>
+                <p className="text-xs text-[#F5DABF]/80">
+                  Copy this tracking code or open the live tracking view directly with full sender,
+                  receiver, parcel specifications, and pictures.
                 </p>
               </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleCopyCode(lastCreatedWaybill)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-[#F5DABF]/45 text-[#F5DABF] hover:bg-[#092A28] transition-colors"
+                >
+                  {copiedWaybill === lastCreatedWaybill ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy Code</span>
+                    </>
+                  )}
+                </button>
+                <a
+                  href={`/track?code=${encodeURIComponent(lastCreatedWaybill)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold rounded-lg bg-[#F5DABF] text-[#6C151E] hover:bg-white transition-colors"
+                >
+                  <span>Track Parcel Now</span>
+                  <ArrowUpRight className="w-4 h-4" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setLastCreatedWaybill(null)}
+                  aria-label="Dismiss created notice"
+                  className="p-2 rounded-lg text-[#F5DABF]/75 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </section>
+          )}
 
-              <form onSubmit={handleCreateParcel} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {/* Register New Parcel Form */}
+          {showCreateForm && (
+            <section className="rounded-xl bg-[#092A28] border border-[#6C151E] p-6 sm:p-8 space-y-6">
+              <div className="border-b border-[#F5DABF]/15 pb-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1.5">
-                    Tracking Code
-                  </label>
-                  <input
-                    type="text"
-                    value={newCode}
-                    onChange={(e) => setNewCode(e.target.value)}
-                    required
-                    className="w-full px-3.5 py-2.5 text-sm font-mono rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF] focus:ring-1 focus:ring-[#6C151E]"
-                  />
+                  <h2 className="text-lg font-bold text-[#F5DABF]">
+                    Register New Parcel Consignment
+                  </h2>
+                  <p className="text-xs text-[#F5DABF]/75">
+                    Fill in complete sender, receiver, parcel specifications, and inspection
+                    pictures. Immediately trackable with the tracking code.
+                  </p>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1.5">
-                    Corridor Hub Pair
-                  </label>
-                  <select
-                    value={newCorridor}
-                    onChange={(e) => setNewCorridor(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF] focus:ring-1 focus:ring-[#6C151E]"
+              </div>
+
+              {createFormError && (
+                <div className="rounded-lg bg-[#6C151E] border border-[#F5DABF]/45 px-4 py-2.5 text-xs text-[#F5DABF]">
+                  {createFormError}
+                </div>
+              )}
+
+              <form onSubmit={handleCreateParcel} className="space-y-7">
+                {/* 1. Waybill, Hubs & Dispatch Status */}
+                <div className="space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#F5DABF]/85">
+                    1. Tracking Code &amp; Route Hubs
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+                    <div>
+                      <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1.5">
+                        Tracking Code *
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={newCode}
+                          onChange={(e) => setNewCode(e.target.value.toUpperCase())}
+                          required
+                          className="w-full px-3 py-2.5 text-sm font-mono rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setNewCode(generateWaybillCode())}
+                          title="Generate new tracking code"
+                          className="px-2.5 py-2 text-xs font-semibold rounded-lg border border-[#F5DABF]/30 text-[#F5DABF] hover:bg-[#6C151E] transition-colors shrink-0"
+                        >
+                          New
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1.5">
+                        Origin Hub
+                      </label>
+                      <select
+                        value={newOriginHub}
+                        onChange={(e) => {
+                          const code = e.target.value;
+                          setNewOriginHub(code);
+                          if (HUB_PRESETS[code]) setNewOriginCity(HUB_PRESETS[code].city);
+                        }}
+                        className="w-full px-3 py-2.5 text-xs sm:text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF]"
+                      >
+                        {Object.values(HUB_PRESETS).map((hub) => (
+                          <option key={hub.code} value={hub.code}>
+                            {hub.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1.5">
+                        Destination Hub
+                      </label>
+                      <select
+                        value={newDestHub}
+                        onChange={(e) => {
+                          const code = e.target.value;
+                          setNewDestHub(code);
+                          if (HUB_PRESETS[code]) setNewDestinationCity(HUB_PRESETS[code].city);
+                        }}
+                        className="w-full px-3 py-2.5 text-xs sm:text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF]"
+                      >
+                        {Object.values(HUB_PRESETS).map((hub) => (
+                          <option key={hub.code} value={hub.code}>
+                            {hub.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1.5">
+                        Initial Status
+                      </label>
+                      <select
+                        value={newInitialStatus}
+                        onChange={(e) => setNewInitialStatus(e.target.value)}
+                        className="w-full px-3 py-2.5 text-xs sm:text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF]"
+                      >
+                        {INITIAL_STATUS_OPTIONS.map((opt) => (
+                          <option key={opt.label} value={opt.label}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1.5">
+                        Estimated Delivery
+                      </label>
+                      <input
+                        type="text"
+                        value={newEstimatedDelivery}
+                        onChange={(e) => setNewEstimatedDelivery(e.target.value)}
+                        placeholder="e.g. 24 Nov 2026 · 14:00"
+                        className="w-full px-3 py-2.5 text-xs sm:text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Sender & Receiver Information */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2 border-t border-[#F5DABF]/15">
+                  {/* Sender Details */}
+                  <div className="space-y-3 rounded-xl bg-[#0F3D3A]/60 border border-[#F5DABF]/20 p-4 sm:p-5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#F5DABF]">
+                      2. Sender Information
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                          Sender Full Name / Company *
+                        </label>
+                        <input
+                          type="text"
+                          value={newSenderName}
+                          onChange={(e) => setNewSenderName(e.target.value)}
+                          placeholder="e.g. Apex Medical Supplies Ltd"
+                          required
+                          className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                          Sender Phone *
+                        </label>
+                        <input
+                          type="tel"
+                          value={newSenderPhone}
+                          onChange={(e) => setNewSenderPhone(e.target.value)}
+                          placeholder="+44 20 7946 0192"
+                          required
+                          className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                          Sender Email *
+                        </label>
+                        <input
+                          type="email"
+                          value={newSenderEmail}
+                          onChange={(e) => setNewSenderEmail(e.target.value)}
+                          placeholder="dispatch@sender.com"
+                          required
+                          className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                          Origin City / Country *
+                        </label>
+                        <input
+                          type="text"
+                          value={newOriginCity}
+                          onChange={(e) => setNewOriginCity(e.target.value)}
+                          placeholder="London, United Kingdom"
+                          required
+                          className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                          Sender Street Address *
+                        </label>
+                        <input
+                          type="text"
+                          value={newSenderAddress}
+                          onChange={(e) => setNewSenderAddress(e.target.value)}
+                          placeholder="24 Bishopsgate, London EC2N"
+                          required
+                          className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Receiver Details */}
+                  <div className="space-y-3 rounded-xl bg-[#0F3D3A]/60 border border-[#F5DABF]/20 p-4 sm:p-5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#F5DABF]">
+                      3. Receiver Information
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                          Receiver Full Name / Organization *
+                        </label>
+                        <input
+                          type="text"
+                          value={newRecipient}
+                          onChange={(e) => setNewRecipient(e.target.value)}
+                          placeholder="e.g. Dr. Elena Vance / Thornton LLP"
+                          required
+                          className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                          Receiver Phone *
+                        </label>
+                        <input
+                          type="tel"
+                          value={newRecipientPhone}
+                          onChange={(e) => setNewRecipientPhone(e.target.value)}
+                          placeholder="+1 346 525 4839"
+                          required
+                          className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                          Receiver Email *
+                        </label>
+                        <input
+                          type="email"
+                          value={newRecipientEmail}
+                          onChange={(e) => setNewRecipientEmail(e.target.value)}
+                          placeholder="recipient@company.com"
+                          required
+                          className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                          Destination City / Country *
+                        </label>
+                        <input
+                          type="text"
+                          value={newDestinationCity}
+                          onChange={(e) => setNewDestinationCity(e.target.value)}
+                          placeholder="New York, United States"
+                          required
+                          className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                          Receiver Delivery Street Address *
+                        </label>
+                        <input
+                          type="text"
+                          value={newDestinationAddress}
+                          onChange={(e) => setNewDestinationAddress(e.target.value)}
+                          placeholder="450 Lexington Ave, Suite 2200"
+                          required
+                          className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#092A28] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4. Parcel Information */}
+                <div className="space-y-3 pt-2 border-t border-[#F5DABF]/15">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#F5DABF]/85">
+                    4. Parcel Information &amp; Specifications
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                        Parcel Contents / Description *
+                      </label>
+                      <input
+                        type="text"
+                        value={newParcelDescription}
+                        onChange={(e) => setNewParcelDescription(e.target.value)}
+                        placeholder="e.g. Sealed diagnostic hardware & commercial documents"
+                        required
+                        className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                        Service Tier
+                      </label>
+                      <select
+                        value={newService}
+                        onChange={(e) => setNewService(e.target.value)}
+                        className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF]"
+                      >
+                        <option>Air Express Priority</option>
+                        <option>Diplomatic &amp; Commercial Express</option>
+                        <option>Cold-Chain Biotech (+2°C to +8°C)</option>
+                        <option>Worldwide Ocean-Air Consolidation</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                        Weight
+                      </label>
+                      <input
+                        type="text"
+                        value={newWeight}
+                        onChange={(e) => setNewWeight(e.target.value)}
+                        placeholder="5.0 kg"
+                        className="w-full px-3.5 py-2 text-sm font-mono rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                        Dimensions
+                      </label>
+                      <input
+                        type="text"
+                        value={newDimensions}
+                        onChange={(e) => setNewDimensions(e.target.value)}
+                        placeholder="40 × 30 × 20 cm"
+                        className="w-full px-3.5 py-2 text-sm font-mono rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                        Piece / Carton Count
+                      </label>
+                      <input
+                        type="text"
+                        value={newPieceCount}
+                        onChange={(e) => setNewPieceCount(e.target.value)}
+                        placeholder="1 Sealed Parcel"
+                        className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                        Declared Customs Value
+                      </label>
+                      <input
+                        type="text"
+                        value={newDeclaredValue}
+                        onChange={(e) => setNewDeclaredValue(e.target.value)}
+                        placeholder="$1,250 USD"
+                        className="w-full px-3.5 py-2 text-sm font-mono rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                        Trade Incoterms
+                      </label>
+                      <input
+                        type="text"
+                        value={newIncoterms}
+                        onChange={(e) => setNewIncoterms(e.target.value)}
+                        placeholder="DDP · Duties Pre-Paid"
+                        className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF]"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 lg:col-span-4">
+                      <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1">
+                        Handling Protocol / Special Instructions
+                      </label>
+                      <input
+                        type="text"
+                        value={newHandlingProtocol}
+                        onChange={(e) => setNewHandlingProtocol(e.target.value)}
+                        placeholder="Direct Chain-of-Custody Signature Verification"
+                        className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 5. Parcel Pictures */}
+                <div className="space-y-3 pt-2 border-t border-[#F5DABF]/15">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#F5DABF]/85 flex items-center gap-1.5">
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>5. Parcel Pictures ({newPhotos.length}/6)</span>
+                    </h3>
+                    <span className="text-[11px] text-[#F5DABF]/65">
+                      Upload photos of the parcel, packaging, or security seal (auto-optimized).
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+                    <label className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg bg-[#0F3D3A] border border-dashed border-[#F5DABF]/45 text-[#F5DABF] hover:bg-[#6C151E] transition-colors cursor-pointer shrink-0">
+                      <Upload className="w-4 h-4" />
+                      <span>{photoUploadBusy ? 'Optimizing...' : 'Upload Parcel Pictures'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={photoUploadBusy || newPhotos.length >= 6}
+                        onChange={handlePhotoFilesSelected}
+                        className="sr-only"
+                      />
+                    </label>
+
+                    <div className="flex-1 flex gap-2">
+                      <input
+                        type="url"
+                        value={newPhotoUrlInput}
+                        onChange={(e) => setNewPhotoUrlInput(e.target.value)}
+                        placeholder="Or paste https:// image URL..."
+                        className="flex-1 px-3.5 py-2 text-xs rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddPhotoUrl}
+                        disabled={newPhotos.length >= 6}
+                        className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-[#F5DABF]/35 text-[#F5DABF] hover:bg-[#6C151E] transition-colors disabled:opacity-50 shrink-0"
+                      >
+                        Add URL
+                      </button>
+                    </div>
+                  </div>
+
+                  {newPhotos.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-2">
+                      {newPhotos.map((photo, idx) => (
+                        <div
+                          key={photo.id}
+                          className="rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/25 overflow-hidden flex flex-col"
+                        >
+                          <div className="relative aspect-square bg-[#092A28]">
+                            <img
+                              src={photo.dataUrl}
+                              alt={photo.caption || `Parcel photo ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNewPhotos((prev) => prev.filter((p) => p.id !== photo.id))
+                              }
+                              aria-label="Remove parcel photo"
+                              className="absolute top-1.5 right-1.5 p-1 rounded-full bg-[#6C151E] text-[#F5DABF] hover:bg-white hover:text-[#6C151E] transition-colors"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={photo.caption}
+                            onChange={(e) =>
+                              setNewPhotos((prev) =>
+                                prev.map((p) =>
+                                  p.id === photo.id ? { ...p, caption: e.target.value } : p
+                                )
+                              )
+                            }
+                            placeholder="Photo label"
+                            className="px-2 py-1.5 text-[11px] bg-[#0F3D3A] text-[#F5DABF] border-t border-[#F5DABF]/15 focus:outline-none"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-[#F5DABF]/15">
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateForm(false)}
+                    className="px-4 py-2.5 text-xs font-semibold rounded-lg border border-[#F5DABF]/30 text-[#F5DABF] hover:bg-[#6C151E] transition-colors"
                   >
-                    <option value="FRA-JFK">Frankfurt (FRA) → New York (JFK)</option>
-                    <option value="LHR-SIN">London (LHR) → Singapore (SIN)</option>
-                    <option value="ZRH-YYZ">Zurich (ZRH) → Toronto (YYZ)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1.5">
-                    Service Tier
-                  </label>
-                  <select
-                    value={newService}
-                    onChange={(e) => setNewService(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF] focus:ring-1 focus:ring-[#6C151E]"
-                  >
-                    <option>Air Express Priority</option>
-                    <option>Diplomatic &amp; Commercial Express</option>
-                    <option>Cold-Chain Biotech (+2°C to +8°C)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1.5">
-                    Recipient Name / Desk
-                  </label>
-                  <input
-                    type="text"
-                    value={newRecipient}
-                    onChange={(e) => setNewRecipient(e.target.value)}
-                    placeholder="Recipient organization"
-                    required
-                    className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/50 focus:outline-none focus:border-[#F5DABF] focus:ring-1 focus:ring-[#6C151E]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1.5">
-                    Delivery Street Address
-                  </label>
-                  <input
-                    type="text"
-                    value={newDestinationAddress}
-                    onChange={(e) => setNewDestinationAddress(e.target.value)}
-                    placeholder="Street, suite, city"
-                    required
-                    className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/50 focus:outline-none focus:border-[#F5DABF] focus:ring-1 focus:ring-[#6C151E]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#F5DABF]/80 mb-1.5">
-                    Weight
-                  </label>
-                  <input
-                    type="text"
-                    value={newWeight}
-                    onChange={(e) => setNewWeight(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm font-mono rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] focus:outline-none focus:border-[#F5DABF] focus:ring-1 focus:ring-[#6C151E]"
-                  />
-                </div>
-                <div className="sm:col-span-2 lg:col-span-3 flex justify-end pt-2">
+                    Cancel
+                  </button>
                   <button
                     type="submit"
-                    disabled={busyAction}
-                    className="px-5 py-2.5 text-xs sm:text-sm font-bold rounded-lg bg-[#F5DABF] text-[#6C151E] hover:bg-white transition-colors disabled:opacity-60"
+                    disabled={busyAction || photoUploadBusy}
+                    className="px-6 py-2.5 text-xs sm:text-sm font-bold rounded-lg bg-[#F5DABF] text-[#6C151E] hover:bg-white transition-colors disabled:opacity-60"
                   >
-                    Create &amp; Activate Live Tracking Code
+                    {busyAction ? 'Creating Live Parcel...' : 'Create & Activate Live Tracking Code'}
                   </button>
                 </div>
               </form>
@@ -949,6 +1654,63 @@ export default function AdminPortalPage() {
                     </button>
                   </div>
                 </form>
+
+                {/* Attached Parcel Pictures Manager */}
+                <div className="pt-5 border-t border-[#F5DABF]/15 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-[#F5DABF] flex items-center gap-1.5">
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Parcel Inspection Pictures ({selectedPhotos.length}/6)</span>
+                    </div>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-[#F5DABF]/35 text-[#F5DABF] hover:bg-[#6C151E] transition-colors cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Attach Picture</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={busyAction || selectedPhotos.length >= 6}
+                        onChange={handleSelectedParcelPhotoUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+
+                  {selectedPhotos.length === 0 ? (
+                    <p className="text-xs text-[#F5DABF]/65">
+                      No pictures attached to {selectedParcel.waybill} yet.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                      {selectedPhotos.map((photo) => (
+                        <div
+                          key={photo.id}
+                          className="relative aspect-square rounded-lg overflow-hidden border border-[#F5DABF]/25 bg-[#0F3D3A]"
+                        >
+                          <img
+                            src={photo.dataUrl}
+                            alt={photo.caption || 'Parcel photo'}
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            disabled={busyAction}
+                            onClick={() =>
+                              deleteParcelPhotoInFirestore(
+                                selectedParcel.waybill,
+                                photo.id,
+                                Math.max(0, selectedPhotos.length - 1)
+                              )
+                            }
+                            aria-label="Delete parcel photo"
+                            className="absolute top-1 right-1 p-1 rounded-full bg-[#6C151E] text-[#F5DABF] hover:bg-white hover:text-[#6C151E] transition-colors"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 

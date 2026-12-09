@@ -17,6 +17,12 @@ export interface ParcelHistoryEvent {
   isCurrent?: boolean;
 }
 
+export interface ParcelPhoto {
+  id: string;
+  dataUrl: string;
+  caption: string;
+}
+
 export interface TrackableParcel {
   waybill: string;
   status: string;
@@ -47,9 +53,17 @@ export interface TrackableParcel {
   securitySeal: string;
   handlingProtocol: string;
   shipper: string;
+  senderPhone?: string;
+  senderEmail?: string;
+  senderAddress?: string;
   recipient: string;
+  recipientPhone?: string;
+  recipientEmail?: string;
+  parcelDescription?: string;
+  declaredValue?: string;
   dispatchedDate: string;
   estimatedDelivery: string;
+  photos?: ParcelPhoto[];
   history: ParcelHistoryEvent[];
 }
 

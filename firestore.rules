@@ -49,7 +49,7 @@ service cloud.firestore {
         pt.lng is number && pt.lng >= -180 && pt.lng <= 180;
     }
 
-    function isValidParcel(data) {
+    function isValidParcelKeys(data) {
       return data.keys().hasAll([
           'waybill', 'status', 'statusExplanation', 'nextAction', 'currentStageIndex',
           'originCity', 'originFacility', 'originCode', 'originPosition',
@@ -69,10 +69,15 @@ service cloud.firestore {
           'destinationCity', 'destinationAddress', 'destinationCode', 'destinationPosition',
           'service', 'incoterms', 'weight', 'dimensions', 'pieceCount',
           'flightRef', 'customsEntryRef', 'customsStatus', 'securitySeal',
-          'handlingProtocol', 'shipper', 'recipient', 'dispatchedDate',
-          'estimatedDelivery', 'checkpointCount', 'createdAt', 'updatedAt'
-        ]) &&
-        data.waybill is string && data.waybill.size() >= 4 && data.waybill.size() <= 32 &&
+          'handlingProtocol', 'shipper', 'senderPhone', 'senderEmail', 'senderAddress',
+          'recipient', 'recipientPhone', 'recipientEmail',
+          'parcelDescription', 'declaredValue', 'photoCount',
+          'dispatchedDate', 'estimatedDelivery', 'checkpointCount', 'createdAt', 'updatedAt'
+        ]);
+    }
+
+    function isValidParcelRouting(data) {
+      return data.waybill is string && data.waybill.size() >= 4 && data.waybill.size() <= 32 &&
         data.waybill.matches('^[A-Z0-9][A-Z0-9_\\-]{3,31}$') &&
         data.status is string && data.status.size() >= 2 && data.status.size() <= 120 &&
         data.statusExplanation is string && data.statusExplanation.size() >= 2 && data.statusExplanation.size() <= 1200 &&
@@ -90,8 +95,11 @@ service cloud.firestore {
         data.destinationCity is string && data.destinationCity.size() >= 2 && data.destinationCity.size() <= 120 &&
         data.destinationAddress is string && data.destinationAddress.size() >= 2 && data.destinationAddress.size() <= 240 &&
         data.destinationCode is string && data.destinationCode.size() >= 2 && data.destinationCode.size() <= 16 &&
-        isValidGeoPoint(data.destinationPosition) &&
-        data['service'] is string && data['service'].size() >= 2 && data['service'].size() <= 120 &&
+        isValidGeoPoint(data.destinationPosition);
+    }
+
+    function isValidParcelSpecs(data) {
+      return data['service'] is string && data['service'].size() >= 2 && data['service'].size() <= 120 &&
         data.incoterms is string && data.incoterms.size() >= 2 && data.incoterms.size() <= 120 &&
         data.weight is string && data.weight.size() >= 1 && data.weight.size() <= 64 &&
         data.dimensions is string && data.dimensions.size() >= 1 && data.dimensions.size() <= 100 &&
@@ -100,14 +108,44 @@ service cloud.firestore {
         data.customsEntryRef is string && data.customsEntryRef.size() >= 1 && data.customsEntryRef.size() <= 80 &&
         data.customsStatus is string && data.customsStatus.size() >= 1 && data.customsStatus.size() <= 160 &&
         data.securitySeal is string && data.securitySeal.size() >= 1 && data.securitySeal.size() <= 80 &&
-        data.handlingProtocol is string && data.handlingProtocol.size() >= 1 && data.handlingProtocol.size() <= 160 &&
-        data.shipper is string && data.shipper.size() >= 1 && data.shipper.size() <= 180 &&
+        data.handlingProtocol is string && data.handlingProtocol.size() >= 1 && data.handlingProtocol.size() <= 160;
+    }
+
+    function isValidParcelParties(data) {
+      return data.shipper is string && data.shipper.size() >= 1 && data.shipper.size() <= 180 &&
+        (!('senderPhone' in data) || (data.senderPhone is string && data.senderPhone.size() <= 64)) &&
+        (!('senderEmail' in data) || (data.senderEmail is string && data.senderEmail.size() <= 160)) &&
+        (!('senderAddress' in data) || (data.senderAddress is string && data.senderAddress.size() <= 240)) &&
         data.recipient is string && data.recipient.size() >= 1 && data.recipient.size() <= 180 &&
+        (!('recipientPhone' in data) || (data.recipientPhone is string && data.recipientPhone.size() <= 64)) &&
+        (!('recipientEmail' in data) || (data.recipientEmail is string && data.recipientEmail.size() <= 160)) &&
+        (!('parcelDescription' in data) || (data.parcelDescription is string && data.parcelDescription.size() <= 500)) &&
+        (!('declaredValue' in data) || (data.declaredValue is string && data.declaredValue.size() <= 80)) &&
+        (!('photoCount' in data) || (data.photoCount is int && data.photoCount >= 0 && data.photoCount <= 12)) &&
         data.dispatchedDate is string && data.dispatchedDate.size() >= 1 && data.dispatchedDate.size() <= 80 &&
         data.estimatedDelivery is string && data.estimatedDelivery.size() >= 1 && data.estimatedDelivery.size() <= 80 &&
         data.checkpointCount is int && data.checkpointCount >= 0 && data.checkpointCount <= 500 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidParcel(data) {
+      return isValidParcelKeys(data) &&
+        isValidParcelRouting(data) &&
+        isValidParcelSpecs(data) &&
+        isValidParcelParties(data);
+    }
+
+    function isValidParcelPhoto(data) {
+      return data.keys().hasAll(['id', 'orderIndex', 'dataUrl', 'caption', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'orderIndex', 'dataUrl', 'caption', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 20 &&
+        data.dataUrl is string && data.dataUrl.size() >= 10 && data.dataUrl.size() <= 250000 &&
+        (data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$') ||
+          data.dataUrl.matches('^https://.*$')) &&
+        data.caption is string && data.caption.size() <= 160 &&
+        data.createdAt is timestamp;
     }
 
     function isValidHistoryEvent(data) {
@@ -203,6 +241,7 @@ service cloud.firestore {
             'currentLocationLabel', 'currentLocationDetails', 'currentPosition',
             'checkpointCount', 'status', 'currentStageIndex', 'updatedAt'
           ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['photoCount', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly([
             'status', 'statusExplanation', 'nextAction', 'currentStageIndex',
             'currentPosition', 'currentLocationLabel', 'currentLocationDetails',
@@ -234,6 +273,22 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().diff(existing()).affectedKeys().hasOnly(['isCurrent', 'completed']);
         allow delete: if isAdmin() && isValidId(parcelId) && isValidId(eventId);
+      }
+
+      // Parcel inspection & packaging photos
+      match /photos/{photoId} {
+        allow get: if isValidId(parcelId) && isValidId(photoId) &&
+          exists(/databases/$(database)/documents/parcels/$(parcelId));
+        allow list: if isValidId(parcelId) &&
+          exists(/databases/$(database)/documents/parcels/$(parcelId));
+        allow create: if isAdmin() &&
+          isValidId(parcelId) &&
+          isValidId(photoId) &&
+          exists(/databases/$(database)/documents/parcels/$(parcelId)) &&
+          isValidParcelPhoto(incoming()) &&
+          incoming().id == photoId &&
+          incoming().createdAt == request.time;
+        allow delete: if isAdmin() && isValidId(parcelId) && isValidId(photoId);
       }
     }
 

@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Camera,
   Check,
   CheckCircle2,
   Clock,
   Copy,
+  Expand,
   FileText,
   MapPin,
   MessageCircle,
@@ -14,6 +16,7 @@ import {
   Plane,
   Search,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import ParcelRouteMap from './ParcelRouteMap';
 import {
@@ -24,6 +27,7 @@ import {
 import {
   extractWaybillCode,
   TRANSIT_STAGES,
+  type ParcelPhoto,
   type TrackableParcel,
 } from '../data/shipments';
 import { subscribeToParcelByWaybill } from '../lib/firestoreSync';
@@ -51,6 +55,7 @@ export default function TrackParcelPage({
   const [trackingError, setTrackingError] = useState<string | null>(null);
   const [historyOrder, setHistoryOrder] = useState<'newest' | 'chronological'>('newest');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [lightboxPhoto, setLightboxPhoto] = useState<ParcelPhoto | null>(null);
 
   useEffect(() => {
     if (!initialCode) {
@@ -401,49 +406,126 @@ export default function TrackParcelPage({
 
               <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
                 <div className="p-4 rounded-lg bg-[#0F3D3A]/85 border border-[#F5DABF]/20 space-y-1">
-                  <dt className="text-[#F5DABF]/70">Shipper / Origin Facility</dt>
-                  <dd className="text-[#F5DABF] font-medium">{activeParcel.shipper}</dd>
-                  <dd className="text-[#F5DABF]/75">{activeParcel.originFacility}</dd>
+                  <dt className="text-[#F5DABF]/70">Sender Information</dt>
+                  <dd className="text-[#F5DABF] font-semibold">{activeParcel.shipper}</dd>
+                  <dd className="text-[#F5DABF]/80">
+                    {activeParcel.senderAddress || activeParcel.originFacility}
+                  </dd>
+                  <dd className="text-[#F5DABF]/70">
+                    {activeParcel.originCity} ({activeParcel.originCode})
+                  </dd>
+                  {(activeParcel.senderPhone || activeParcel.senderEmail) && (
+                    <dd className="text-[#F5DABF]/75 font-mono text-[11px] pt-1 space-y-0.5">
+                      {activeParcel.senderPhone && <div>{activeParcel.senderPhone}</div>}
+                      {activeParcel.senderEmail && (
+                        <div className="truncate">{activeParcel.senderEmail}</div>
+                      )}
+                    </dd>
+                  )}
                 </div>
+
                 <div className="p-4 rounded-lg bg-[#0F3D3A]/85 border border-[#F5DABF]/20 space-y-1">
-                  <dt className="text-[#F5DABF]/70">Recipient &amp; Delivery Address</dt>
-                  <dd className="text-[#F5DABF] font-medium">{activeParcel.recipient}</dd>
-                  <dd className="text-[#F5DABF]/75">{activeParcel.destinationAddress}</dd>
+                  <dt className="text-[#F5DABF]/70">Receiver Information</dt>
+                  <dd className="text-[#F5DABF] font-semibold">{activeParcel.recipient}</dd>
+                  <dd className="text-[#F5DABF]/80">{activeParcel.destinationAddress}</dd>
+                  <dd className="text-[#F5DABF]/70">
+                    {activeParcel.destinationCity} ({activeParcel.destinationCode})
+                  </dd>
+                  {(activeParcel.recipientPhone || activeParcel.recipientEmail) && (
+                    <dd className="text-[#F5DABF]/75 font-mono text-[11px] pt-1 space-y-0.5">
+                      {activeParcel.recipientPhone && <div>{activeParcel.recipientPhone}</div>}
+                      {activeParcel.recipientEmail && (
+                        <div className="truncate">{activeParcel.recipientEmail}</div>
+                      )}
+                    </dd>
+                  )}
                 </div>
+
                 <div className="p-4 rounded-lg bg-[#0F3D3A]/85 border border-[#F5DABF]/20 space-y-1">
-                  <dt className="text-[#F5DABF]/70">Cargo Dimensions &amp; Pieces</dt>
+                  <dt className="text-[#F5DABF]/70">Parcel Contents &amp; Dimensions</dt>
+                  {activeParcel.parcelDescription && (
+                    <dd className="text-[#F5DABF] font-semibold">
+                      {activeParcel.parcelDescription}
+                    </dd>
+                  )}
                   <dd className="text-[#F5DABF] font-medium font-mono tabular-nums">
                     {activeParcel.pieceCount}
                   </dd>
                   <dd className="text-[#F5DABF]/75 font-mono tabular-nums">
                     {activeParcel.weight} · {activeParcel.dimensions}
                   </dd>
+                  {activeParcel.declaredValue && (
+                    <dd className="text-[#F5DABF]/75 font-mono text-[11px]">
+                      Declared Value: {activeParcel.declaredValue}
+                    </dd>
+                  )}
                 </div>
+
                 <div className="p-4 rounded-lg bg-[#0F3D3A]/85 border border-[#F5DABF]/20 space-y-1">
                   <dt className="text-[#F5DABF]/70">Customs Entry &amp; Trade Terms</dt>
                   <dd className="text-[#F5DABF] font-medium font-mono tabular-nums">
                     {activeParcel.customsEntryRef}
                   </dd>
                   <dd className="text-[#F5DABF]/75">{activeParcel.customsStatus}</dd>
+                  <dd className="text-[#F5DABF]/70 pt-1">{activeParcel.incoterms}</dd>
                 </div>
-                <div className="p-4 rounded-lg bg-[#0F3D3A]/85 border border-[#F5DABF]/20 space-y-1 sm:col-span-2">
+
+                <div className="p-4 rounded-lg bg-[#0F3D3A]/85 border border-[#F5DABF]/20 space-y-1 sm:col-span-2 lg:col-span-4">
                   <dt className="text-[#F5DABF]/70">Security Seal &amp; Handling Protocol</dt>
-                  <dd className="text-[#F5DABF] font-medium flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#F5DABF] shrink-0" />
-                    <span>{activeParcel.handlingProtocol}</span>
+                  <dd className="text-[#F5DABF] font-medium flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#F5DABF] shrink-0" />
+                      <span>{activeParcel.handlingProtocol}</span>
+                    </span>
+                    <span className="text-[#F5DABF]/70 font-mono tabular-nums">
+                      · Seal ID: {activeParcel.securitySeal}
+                    </span>
                   </dd>
-                  <dd className="text-[#F5DABF]/75 font-mono tabular-nums">
-                    Seal ID: {activeParcel.securitySeal}
-                  </dd>
-                </div>
-                <div className="p-4 rounded-lg bg-[#0F3D3A]/85 border border-[#F5DABF]/20 space-y-1 sm:col-span-2">
-                  <dt className="text-[#F5DABF]/70">Trade Incoterms &amp; Carrier</dt>
-                  <dd className="text-[#F5DABF] font-medium">{activeParcel.incoterms}</dd>
-                  <dd className="text-[#F5DABF]/75">Operated end-to-end by Global Courier Ltd</dd>
                 </div>
               </dl>
             </div>
           </section>
+
+          {/* Parcel Inspection & Packaging Pictures */}
+          {activeParcel.photos && activeParcel.photos.length > 0 && (
+            <section className="rounded-xl bg-[#092A28] border border-[#F5DABF]/20 p-6 sm:p-8 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F5DABF]/15 pb-3">
+                <h3 className="text-lg font-semibold text-[#F5DABF] flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-[#F5DABF]" />
+                  <span>Parcel Inspection &amp; Packaging Pictures</span>
+                </h3>
+                <span className="text-xs font-mono text-[#F5DABF]/75 tabular-nums">
+                  {activeParcel.photos.length} verified photo
+                  {activeParcel.photos.length === 1 ? '' : 's'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {activeParcel.photos.map((photo, idx) => (
+                  <button
+                    key={photo.id}
+                    type="button"
+                    onClick={() => setLightboxPhoto(photo)}
+                    className="group text-left rounded-xl overflow-hidden bg-[#0F3D3A] border border-[#F5DABF]/25 hover:border-[#F5DABF]/60 transition-colors"
+                  >
+                    <div className="relative aspect-[4/3] bg-[#092A28] overflow-hidden">
+                      <img
+                        src={photo.dataUrl}
+                        alt={photo.caption || `Parcel verification photo ${idx + 1}`}
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                      />
+                      <span className="absolute top-2.5 right-2.5 p-1.5 rounded-lg bg-[#092A28]/85 text-[#F5DABF]">
+                        <Expand className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                    <div className="px-3.5 py-2.5 text-xs font-medium text-[#F5DABF]">
+                      {photo.caption || `Parcel Photo #${idx + 1}`}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* Interactive Google Map & Turn-by-Turn Directions */}
           <ParcelRouteMap parcel={activeParcel} />
@@ -599,6 +681,43 @@ export default function TrackParcelPage({
             </div>
           </section>
         </>
+      )}
+
+      {/* Parcel Picture Lightbox */}
+      {lightboxPhoto && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxPhoto.caption || 'Parcel Picture'}
+          onClick={() => setLightboxPhoto(null)}
+          className="fixed inset-0 z-50 bg-[#092A28]/90 backdrop-blur-sm p-4 sm:p-8 flex items-center justify-center"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-3xl rounded-2xl overflow-hidden border border-[#F5DABF]/35 bg-[#092A28] shadow-2xl"
+          >
+            <div className="px-5 py-3.5 border-b border-[#F5DABF]/20 flex items-center justify-between gap-4">
+              <h3 className="text-sm sm:text-base font-bold text-[#F5DABF]">
+                {lightboxPhoto.caption || 'Parcel Verification Picture'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setLightboxPhoto(null)}
+                aria-label="Close picture lightbox"
+                className="p-2 rounded-lg bg-[#6C151E] text-[#F5DABF] hover:bg-[#F5DABF] hover:text-[#6C151E] transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-[#0F3D3A] max-h-[75vh] overflow-hidden flex items-center justify-center">
+              <img
+                src={lightboxPhoto.dataUrl}
+                alt={lightboxPhoto.caption || 'Parcel Verification Picture'}
+                className="w-full max-h-[75vh] object-contain"
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

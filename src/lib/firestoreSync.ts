@@ -20,6 +20,7 @@ import {
   INITIAL_PARCELS,
   type GeoPoint,
   type ParcelHistoryEvent,
+  type ParcelPhoto,
   type TrackableParcel,
 } from '../data/shipments';
 
@@ -57,7 +58,8 @@ function sanitizeGeoPoint(pt: GeoPoint): GeoPoint {
 function docToParcel(
   waybill: string,
   data: Record<string, unknown>,
-  history: ParcelHistoryEvent[]
+  history: ParcelHistoryEvent[],
+  photos: ParcelPhoto[] = []
 ): TrackableParcel {
   return {
     waybill: String(data.waybill ?? waybill),
@@ -89,10 +91,26 @@ function docToParcel(
     securitySeal: String(data.securitySeal ?? ''),
     handlingProtocol: String(data.handlingProtocol ?? ''),
     shipper: String(data.shipper ?? ''),
+    senderPhone: data.senderPhone ? String(data.senderPhone) : '',
+    senderEmail: data.senderEmail ? String(data.senderEmail) : '',
+    senderAddress: data.senderAddress ? String(data.senderAddress) : '',
     recipient: String(data.recipient ?? ''),
+    recipientPhone: data.recipientPhone ? String(data.recipientPhone) : '',
+    recipientEmail: data.recipientEmail ? String(data.recipientEmail) : '',
+    parcelDescription: data.parcelDescription ? String(data.parcelDescription) : '',
+    declaredValue: data.declaredValue ? String(data.declaredValue) : '',
     dispatchedDate: String(data.dispatchedDate ?? ''),
     estimatedDelivery: String(data.estimatedDelivery ?? ''),
+    photos,
     history,
+  };
+}
+
+function docToParcelPhoto(data: Record<string, unknown>, id: string): ParcelPhoto {
+  return {
+    id: String(data.id ?? id),
+    dataUrl: String(data.dataUrl ?? ''),
+    caption: String(data.caption ?? ''),
   };
 }
 
@@ -143,7 +161,15 @@ function buildParcelPayload(parcel: TrackableParcel, checkpointCount: number) {
     securitySeal: clampString(parcel.securitySeal, 80),
     handlingProtocol: clampString(parcel.handlingProtocol, 160),
     shipper: clampString(parcel.shipper, 180),
+    senderPhone: clampString(parcel.senderPhone ?? '', 64),
+    senderEmail: clampString(parcel.senderEmail ?? '', 160),
+    senderAddress: clampString(parcel.senderAddress ?? '', 240),
     recipient: clampString(parcel.recipient, 180),
+    recipientPhone: clampString(parcel.recipientPhone ?? '', 64),
+    recipientEmail: clampString(parcel.recipientEmail ?? '', 160),
+    parcelDescription: clampString(parcel.parcelDescription ?? '', 500),
+    declaredValue: clampString(parcel.declaredValue ?? '', 80),
+    photoCount: Math.max(0, Math.min(12, Math.trunc(parcel.photos?.length ?? 0))),
     dispatchedDate: clampString(parcel.dispatchedDate, 80),
     estimatedDelivery: clampString(parcel.estimatedDelivery, 80),
     checkpointCount: Math.max(0, Math.min(500, Math.trunc(checkpointCount))),
@@ -167,8 +193,10 @@ export function subscribeToParcelByWaybill(
   }
 
   let historyUnsub: Unsubscribe | null = null;
+  let photosUnsub: Unsubscribe | null = null;
   let latestParcelData: Record<string, unknown> | null = null;
   let latestHistory: ParcelHistoryEvent[] = [];
+  let latestPhotos: ParcelPhoto[] = [];
 
   const parcelRef = doc(db, 'parcels', waybill);
   const unsubParcel = onSnapshot(
@@ -178,6 +206,10 @@ export function subscribeToParcelByWaybill(
         if (historyUnsub) {
           historyUnsub();
           historyUnsub = null;
+        }
+        if (photosUnsub) {
+          photosUnsub();
+          photosUnsub = null;
         }
         const fallback = findParcelInList(INITIAL_PARCELS, waybill);
         if (fallback) {
@@ -190,7 +222,7 @@ export function subscribeToParcelByWaybill(
       }
 
       latestParcelData = snap.data() as Record<string, unknown>;
-      onResult(docToParcel(waybill, latestParcelData, latestHistory), true);
+      onResult(docToParcel(waybill, latestParcelData, latestHistory, latestPhotos), true);
 
       if (!historyUnsub) {
         const historyPath = `parcels/${waybill}/history`;
@@ -206,11 +238,34 @@ export function subscribeToParcelByWaybill(
               docToHistoryEvent(d.data() as Record<string, unknown>, d.id)
             );
             if (latestParcelData) {
-              onResult(docToParcel(waybill, latestParcelData, latestHistory), true);
+              onResult(docToParcel(waybill, latestParcelData, latestHistory, latestPhotos), true);
             }
           },
           (err) => {
             handleFirestoreError(err, OperationType.LIST, historyPath);
+          }
+        );
+      }
+
+      if (!photosUnsub) {
+        const photosPath = `parcels/${waybill}/photos`;
+        const photosQuery = query(
+          collection(db, 'parcels', waybill, 'photos'),
+          orderBy('orderIndex', 'asc'),
+          limit(12)
+        );
+        photosUnsub = onSnapshot(
+          photosQuery,
+          (photoSnap) => {
+            latestPhotos = photoSnap.docs.map((d) =>
+              docToParcelPhoto(d.data() as Record<string, unknown>, d.id)
+            );
+            if (latestParcelData) {
+              onResult(docToParcel(waybill, latestParcelData, latestHistory, latestPhotos), true);
+            }
+          },
+          (err) => {
+            handleFirestoreError(err, OperationType.LIST, photosPath);
           }
         );
       }
@@ -223,6 +278,7 @@ export function subscribeToParcelByWaybill(
   return () => {
     unsubParcel();
     if (historyUnsub) historyUnsub();
+    if (photosUnsub) photosUnsub();
   };
 }
 
@@ -268,6 +324,33 @@ export function subscribeToParcelHistory(
     (snap) => {
       onUpdate(
         snap.docs.map((d) => docToHistoryEvent(d.data() as Record<string, unknown>, d.id))
+      );
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  );
+}
+
+/**
+ * Real-time subscription to a parcel's photos subcollection for Admin Portal.
+ */
+export function subscribeToParcelPhotos(
+  waybill: string,
+  onUpdate: (photos: ParcelPhoto[]) => void
+): Unsubscribe {
+  const clean = extractWaybillCode(waybill);
+  if (!clean) {
+    onUpdate([]);
+    return () => {};
+  }
+  const path = `parcels/${clean}/photos`;
+  const q = query(collection(db, 'parcels', clean, 'photos'), orderBy('orderIndex', 'asc'), limit(12));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onUpdate(
+        snap.docs.map((d) => docToParcelPhoto(d.data() as Record<string, unknown>, d.id))
       );
     },
     (err) => {
@@ -370,8 +453,65 @@ export async function createParcelInFirestore(parcel: TrackableParcel): Promise<
         createdAt: serverTimestamp(),
       });
     }
+
+    const photos = parcel.photos ?? [];
+    for (let i = 0; i < photos.length; i++) {
+      const photo = photos[i];
+      const photoId = clampString(photo.id, 64);
+      await setDoc(doc(db, 'parcels', waybill, 'photos', photoId), {
+        id: photoId,
+        orderIndex: i,
+        dataUrl: photo.dataUrl.slice(0, 250000),
+        caption: clampString(photo.caption, 160),
+        createdAt: serverTimestamp(),
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function addParcelPhotoInFirestore(
+  waybill: string,
+  photo: ParcelPhoto,
+  nextOrderIndex: number
+): Promise<void> {
+  const clean = extractWaybillCode(waybill);
+  const photoId = clampString(photo.id, 64);
+  const path = `parcels/${clean}/photos/${photoId}`;
+  try {
+    await setDoc(doc(db, 'parcels', clean, 'photos', photoId), {
+      id: photoId,
+      orderIndex: Math.max(0, Math.min(20, Math.trunc(nextOrderIndex))),
+      dataUrl: photo.dataUrl.slice(0, 250000),
+      caption: clampString(photo.caption, 160),
+      createdAt: serverTimestamp(),
+    });
+    await updateDoc(doc(db, 'parcels', clean), {
+      photoCount: Math.max(0, Math.min(12, Math.trunc(nextOrderIndex + 1))),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteParcelPhotoInFirestore(
+  waybill: string,
+  photoId: string,
+  remainingCount: number
+): Promise<void> {
+  const clean = extractWaybillCode(waybill);
+  const cleanPhotoId = clampString(photoId, 64);
+  const path = `parcels/${clean}/photos/${cleanPhotoId}`;
+  try {
+    await deleteDoc(doc(db, 'parcels', clean, 'photos', cleanPhotoId));
+    await updateDoc(doc(db, 'parcels', clean), {
+      photoCount: Math.max(0, Math.min(12, Math.trunc(remainingCount))),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 
@@ -444,6 +584,10 @@ export async function deleteParcelInFirestore(waybill: string): Promise<void> {
   try {
     const histSnap = await getDocs(query(collection(db, 'parcels', clean, 'history'), limit(200)));
     for (const d of histSnap.docs) {
+      await deleteDoc(d.ref);
+    }
+    const photoSnap = await getDocs(query(collection(db, 'parcels', clean, 'photos'), limit(50)));
+    for (const d of photoSnap.docs) {
       await deleteDoc(d.ref);
     }
     await deleteDoc(doc(db, 'parcels', clean));
