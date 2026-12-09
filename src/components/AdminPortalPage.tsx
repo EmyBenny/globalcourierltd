@@ -10,6 +10,8 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Eye,
+  EyeOff,
   Lock,
   LogIn,
   LogOut,
@@ -102,6 +104,7 @@ export default function AdminPortalPage() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
 
   const [parcels, setParcels] = useState<TrackableParcel[]>([]);
@@ -190,7 +193,9 @@ export default function AdminPortalPage() {
       return;
     }
     if (!isAdminEmail(cleanedEmail)) {
-      setAuthError('This account is not authorized for the Global Courier Ltd Admin Portal.');
+      setAuthError(
+        `Account "${cleanedEmail}" is not authorized for the Global Courier Ltd Admin Portal. Sign in with admin@portal.com.`
+      );
       return;
     }
     setSigningIn(true);
@@ -508,7 +513,7 @@ export default function AdminPortalPage() {
                     autoComplete="username"
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="admin@mail.com"
+                    placeholder="admin@portal.com"
                     required
                     className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF] focus:ring-1 focus:ring-[#6C151E]"
                   />
@@ -526,14 +531,22 @@ export default function AdminPortalPage() {
                   <Lock className="w-4 h-4 text-[#F5DABF]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     id="admin-login-password"
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     autoComplete="current-password"
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
                     placeholder="Enter admin password"
                     required
-                    className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF] focus:ring-1 focus:ring-[#6C151E]"
+                    className="w-full pl-10 pr-10 py-2.5 text-sm rounded-lg bg-[#0F3D3A] border border-[#F5DABF]/30 text-[#F5DABF] placeholder:text-[#F5DABF]/45 focus:outline-none focus:border-[#F5DABF] focus:ring-1 focus:ring-[#6C151E]"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#F5DABF]/60 hover:text-[#F5DABF] transition-colors"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
 

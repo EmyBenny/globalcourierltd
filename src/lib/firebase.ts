@@ -8,8 +8,8 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
-export const ADMIN_EMAIL = 'admin@mail.com';
-export const ADMIN_EMAILS = ['admin@mail.com'];
+export const ADMIN_EMAIL = 'admin@portal.com';
+export const ADMIN_EMAILS = ['admin@portal.com', 'uzorbenny51@gmail.com'];
 
 export function isAdminEmail(email?: string | null): boolean {
   return Boolean(email && ADMIN_EMAILS.includes(email.toLowerCase()));
