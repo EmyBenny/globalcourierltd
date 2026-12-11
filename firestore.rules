@@ -45,27 +45,58 @@ service cloud.firestore {
         (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
-    function isValidGeoPoint(pt) {
-      return pt is map &&
-        pt.keys().hasAll(['lat', 'lng']) &&
-        pt.keys().hasOnly(['lat', 'lng']) &&
-        pt.lat is number && pt.lat >= -90 && pt.lat <= 90 &&
-        pt.lng is number && pt.lng >= -180 && pt.lng <= 180;
+    function isValidParcelCore(data) {
+      return data.waybill is string && data.waybill.size() >= 4 && data.waybill.size() <= 32 &&
+        data.waybill.matches('^[A-Z0-9][A-Z0-9_\\-]{3,31}$') &&
+        data.status is string && data.status.size() >= 2 && data.status.size() <= 120 &&
+        data.statusExplanation is string && data.statusExplanation.size() <= 1200 &&
+        data.nextAction is string && data.nextAction.size() <= 600 &&
+        data.currentStageIndex is int && data.currentStageIndex >= 0 && data.currentStageIndex <= 4 &&
+        data.originCity is string && data.originCity.size() <= 120 &&
+        data.originFacility is string && data.originFacility.size() <= 180 &&
+        data.originCode is string && data.originCode.size() >= 2 && data.originCode.size() <= 16 &&
+        data.originPosition is map && data.originPosition.size() == 2 && data.originPosition.lat is number && data.originPosition.lng is number &&
+        data.currentPosition is map && data.currentPosition.size() == 2 && data.currentPosition.lat is number && data.currentPosition.lng is number &&
+        data.currentLocationLabel is string && data.currentLocationLabel.size() <= 180 &&
+        data.currentLocationDetails is string && data.currentLocationDetails.size() <= 400 &&
+        data.activeGroundOrigin is map && data.activeGroundOrigin.size() == 2 && data.activeGroundOrigin.lat is number && data.activeGroundOrigin.lng is number &&
+        data.activeGroundOriginLabel is string && data.activeGroundOriginLabel.size() <= 180 &&
+        data.destinationCity is string && data.destinationCity.size() <= 120 &&
+        data.destinationAddress is string && data.destinationAddress.size() <= 240 &&
+        data.destinationCode is string && data.destinationCode.size() >= 2 && data.destinationCode.size() <= 16 &&
+        data.destinationPosition is map && data.destinationPosition.size() == 2 && data.destinationPosition.lat is number && data.destinationPosition.lng is number;
     }
 
-    function isValidParcelKeys(data) {
-      return data.keys().hasAll([
-          'waybill', 'status', 'statusExplanation', 'nextAction', 'currentStageIndex',
-          'originCity', 'originFacility', 'originCode', 'originPosition',
-          'currentPosition', 'currentLocationLabel', 'currentLocationDetails',
-          'activeGroundOrigin', 'activeGroundOriginLabel',
-          'destinationCity', 'destinationAddress', 'destinationCode', 'destinationPosition',
-          'service', 'incoterms', 'weight', 'dimensions', 'pieceCount',
-          'flightRef', 'customsEntryRef', 'customsStatus', 'securitySeal',
-          'handlingProtocol', 'shipper', 'recipient', 'dispatchedDate',
-          'estimatedDelivery', 'checkpointCount', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
+    function isValidParcelMeta(data) {
+      return data['service'] is string && data['service'].size() <= 120 &&
+        data.incoterms is string && data.incoterms.size() <= 120 &&
+        data.weight is string && data.weight.size() <= 64 &&
+        data.dimensions is string && data.dimensions.size() <= 100 &&
+        data.pieceCount is string && data.pieceCount.size() <= 80 &&
+        data.flightRef is string && data.flightRef.size() <= 120 &&
+        data.customsEntryRef is string && data.customsEntryRef.size() <= 80 &&
+        data.customsStatus is string && data.customsStatus.size() <= 160 &&
+        data.securitySeal is string && data.securitySeal.size() <= 80 &&
+        data.handlingProtocol is string && data.handlingProtocol.size() <= 160 &&
+        data.shipper is string && data.shipper.size() >= 1 && data.shipper.size() <= 180 &&
+        (!('senderPhone' in data) || (data.senderPhone is string && data.senderPhone.size() <= 64)) &&
+        (!('senderEmail' in data) || (data.senderEmail is string && data.senderEmail.size() <= 160)) &&
+        (!('senderAddress' in data) || (data.senderAddress is string && data.senderAddress.size() <= 240)) &&
+        data.recipient is string && data.recipient.size() >= 1 && data.recipient.size() <= 180 &&
+        (!('recipientPhone' in data) || (data.recipientPhone is string && data.recipientPhone.size() <= 64)) &&
+        (!('recipientEmail' in data) || (data.recipientEmail is string && data.recipientEmail.size() <= 160)) &&
+        (!('parcelDescription' in data) || (data.parcelDescription is string && data.parcelDescription.size() <= 500)) &&
+        (!('declaredValue' in data) || (data.declaredValue is string && data.declaredValue.size() <= 80)) &&
+        (!('photoCount' in data) || (data.photoCount is int && data.photoCount >= 0 && data.photoCount <= 12)) &&
+        data.dispatchedDate is string && data.dispatchedDate.size() <= 80 &&
+        data.estimatedDelivery is string && data.estimatedDelivery.size() <= 80 &&
+        data.checkpointCount is int && data.checkpointCount >= 0 && data.checkpointCount <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidParcel(data) {
+      return data.keys().hasOnly([
           'waybill', 'status', 'statusExplanation', 'nextAction', 'currentStageIndex',
           'originCity', 'originFacility', 'originCode', 'originPosition',
           'currentPosition', 'currentLocationLabel', 'currentLocationDetails',
@@ -77,67 +108,9 @@ service cloud.firestore {
           'recipient', 'recipientPhone', 'recipientEmail',
           'parcelDescription', 'declaredValue', 'photoCount',
           'dispatchedDate', 'estimatedDelivery', 'checkpointCount', 'createdAt', 'updatedAt'
-        ]);
-    }
-
-    function isValidParcelRouting(data) {
-      return data.waybill is string && data.waybill.size() >= 4 && data.waybill.size() <= 32 &&
-        data.waybill.matches('^[A-Z0-9][A-Z0-9_\\-]{3,31}$') &&
-        data.status is string && data.status.size() >= 2 && data.status.size() <= 120 &&
-        data.statusExplanation is string && data.statusExplanation.size() >= 2 && data.statusExplanation.size() <= 1200 &&
-        data.nextAction is string && data.nextAction.size() >= 2 && data.nextAction.size() <= 600 &&
-        data.currentStageIndex is int && data.currentStageIndex >= 0 && data.currentStageIndex <= 4 &&
-        data.originCity is string && data.originCity.size() >= 2 && data.originCity.size() <= 120 &&
-        data.originFacility is string && data.originFacility.size() >= 2 && data.originFacility.size() <= 180 &&
-        data.originCode is string && data.originCode.size() >= 2 && data.originCode.size() <= 16 &&
-        isValidGeoPoint(data.originPosition) &&
-        isValidGeoPoint(data.currentPosition) &&
-        data.currentLocationLabel is string && data.currentLocationLabel.size() >= 2 && data.currentLocationLabel.size() <= 180 &&
-        data.currentLocationDetails is string && data.currentLocationDetails.size() >= 2 && data.currentLocationDetails.size() <= 400 &&
-        isValidGeoPoint(data.activeGroundOrigin) &&
-        data.activeGroundOriginLabel is string && data.activeGroundOriginLabel.size() >= 2 && data.activeGroundOriginLabel.size() <= 180 &&
-        data.destinationCity is string && data.destinationCity.size() >= 2 && data.destinationCity.size() <= 120 &&
-        data.destinationAddress is string && data.destinationAddress.size() >= 2 && data.destinationAddress.size() <= 240 &&
-        data.destinationCode is string && data.destinationCode.size() >= 2 && data.destinationCode.size() <= 16 &&
-        isValidGeoPoint(data.destinationPosition);
-    }
-
-    function isValidParcelSpecs(data) {
-      return data['service'] is string && data['service'].size() >= 2 && data['service'].size() <= 120 &&
-        data.incoterms is string && data.incoterms.size() >= 2 && data.incoterms.size() <= 120 &&
-        data.weight is string && data.weight.size() >= 1 && data.weight.size() <= 64 &&
-        data.dimensions is string && data.dimensions.size() >= 1 && data.dimensions.size() <= 100 &&
-        data.pieceCount is string && data.pieceCount.size() >= 1 && data.pieceCount.size() <= 80 &&
-        data.flightRef is string && data.flightRef.size() >= 1 && data.flightRef.size() <= 120 &&
-        data.customsEntryRef is string && data.customsEntryRef.size() >= 1 && data.customsEntryRef.size() <= 80 &&
-        data.customsStatus is string && data.customsStatus.size() >= 1 && data.customsStatus.size() <= 160 &&
-        data.securitySeal is string && data.securitySeal.size() >= 1 && data.securitySeal.size() <= 80 &&
-        data.handlingProtocol is string && data.handlingProtocol.size() >= 1 && data.handlingProtocol.size() <= 160;
-    }
-
-    function isValidParcelParties(data) {
-      return data.shipper is string && data.shipper.size() >= 1 && data.shipper.size() <= 180 &&
-        (!('senderPhone' in data) || (data.senderPhone is string && data.senderPhone.size() <= 64)) &&
-        (!('senderEmail' in data) || (data.senderEmail is string && data.senderEmail.size() <= 160)) &&
-        (!('senderAddress' in data) || (data.senderAddress is string && data.senderAddress.size() <= 240)) &&
-        data.recipient is string && data.recipient.size() >= 1 && data.recipient.size() <= 180 &&
-        (!('recipientPhone' in data) || (data.recipientPhone is string && data.recipientPhone.size() <= 64)) &&
-        (!('recipientEmail' in data) || (data.recipientEmail is string && data.recipientEmail.size() <= 160)) &&
-        (!('parcelDescription' in data) || (data.parcelDescription is string && data.parcelDescription.size() <= 500)) &&
-        (!('declaredValue' in data) || (data.declaredValue is string && data.declaredValue.size() <= 80)) &&
-        (!('photoCount' in data) || (data.photoCount is int && data.photoCount >= 0 && data.photoCount <= 12)) &&
-        data.dispatchedDate is string && data.dispatchedDate.size() >= 1 && data.dispatchedDate.size() <= 80 &&
-        data.estimatedDelivery is string && data.estimatedDelivery.size() >= 1 && data.estimatedDelivery.size() <= 80 &&
-        data.checkpointCount is int && data.checkpointCount >= 0 && data.checkpointCount <= 500 &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidParcel(data) {
-      return isValidParcelKeys(data) &&
-        isValidParcelRouting(data) &&
-        isValidParcelSpecs(data) &&
-        isValidParcelParties(data);
+        ]) &&
+        isValidParcelCore(data) &&
+        isValidParcelMeta(data);
     }
 
     function isValidParcelPhoto(data) {

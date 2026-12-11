@@ -732,6 +732,40 @@ export default function AdminPortalPage() {
     }
   };
 
+  const handleDeletePhoto = async (waybill: string, photoId: string, remainingCount: number) => {
+    setBusyAction(true);
+    try {
+      await deleteParcelPhotoInFirestore(waybill, photoId, remainingCount);
+      setScanNotice(`Removed picture from ${waybill}.`);
+    } catch (err) {
+      setScanNotice(`Could not remove picture: ${formatActionError(err)}`);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleRemoveCourier = async (id: string) => {
+    setBusyAction(true);
+    try {
+      await removeCourierInFirestore(id);
+    } catch (err) {
+      setScanNotice(`Could not remove courier: ${formatActionError(err)}`);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleQuoteStatusChange = async (
+    quoteId: string,
+    status: QuoteInquiryRecord['status']
+  ) => {
+    try {
+      await updateQuoteStatusInFirestore(quoteId, status);
+    } catch (err) {
+      setScanNotice(`Could not update quote status: ${formatActionError(err)}`);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#0F3D3A] text-[#F5DABF] flex flex-col">
       {/* Standalone Admin Top Utility Bar */}
@@ -1755,7 +1789,7 @@ export default function AdminPortalPage() {
                             type="button"
                             disabled={busyAction}
                             onClick={() =>
-                              deleteParcelPhotoInFirestore(
+                              handleDeletePhoto(
                                 selectedParcel.waybill,
                                 photo.id,
                                 Math.max(0, selectedPhotos.length - 1)
@@ -1802,7 +1836,7 @@ export default function AdminPortalPage() {
                     <button
                       type="button"
                       disabled={busyAction}
-                      onClick={() => removeCourierInFirestore(courier.id)}
+                      onClick={() => handleRemoveCourier(courier.id)}
                       aria-label={`Remove ${courier.name}`}
                       className="p-1.5 rounded-md text-[#F5DABF]/70 hover:text-[#F5DABF] hover:bg-[#6C151E] transition-colors"
                     >
@@ -1903,7 +1937,7 @@ export default function AdminPortalPage() {
                     <select
                       value={q.status}
                       onChange={(e) =>
-                        updateQuoteStatusInFirestore(
+                        handleQuoteStatusChange(
                           q.id,
                           e.target.value as QuoteInquiryRecord['status']
                         )
